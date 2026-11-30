@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"orbitssh/src/autostart"
 	"orbitssh/src/mcp"
 	"orbitssh/src/platform"
 )
@@ -206,15 +207,36 @@ func (a *App) SavePreferences(p Preferences) error {
 		a.mcpSessionMu.Unlock()
 	}
 	a.store.mu.Unlock()
+	launchChanged := old.LaunchAtLogin != p.LaunchAtLogin
+	if a.desktop && launchChanged {
+		// The workspace write above makes the UI preference durable first. An
+		// OS failure then rolls both sides back, so the next startup cannot
+		// resurrect the requested state.
+		if err := autostart.Set(p.LaunchAtLogin); err != nil {
+			rollbackErr := autostart.Set(old.LaunchAtLogin)
+			a.store.mu.Lock()
+			a.store.state.Preferences = old
+			persistErr := a.store.persistLocked()
+			a.store.mu.Unlock()
+			return errors.Join(err, persistErr, rollbackErr)
+		}
+	}
 	if a.desktop {
 		if err := a.configureMCP(p); err != nil {
+			var rollbackErr error
+			if launchChanged {
+				rollbackErr = autostart.Set(old.LaunchAtLogin)
+			}
 			a.store.mu.Lock()
 			a.store.state.Preferences = old
 			persistErr := a.store.persistLocked()
 			a.store.mu.Unlock()
 			_ = a.configureMCP(old)
 			if persistErr != nil {
-				return errors.Join(err, persistErr)
+				return errors.Join(err, persistErr, rollbackErr)
+			}
+			if rollbackErr != nil {
+				return errors.Join(err, rollbackErr)
 			}
 			return err
 		}

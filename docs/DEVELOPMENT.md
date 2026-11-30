@@ -233,6 +233,7 @@ Android 的 APK 仍使用 `android/build.ps1` 本地构建，签名密钥保留�
 | `src/platform/` | 操作系统相关能力：配置目录、凭据库、事件、文件对话框和 SSH 连接。 |
 | `src/local/` | 本地 Shell 与 WSL 使用的伪终端（PTY / ConPTY）实现。 |
 | `src/tray/` | 各平台的系统托盘与菜单栏实现。 |
+| `src/autostart/` | 各平台的开机自启动条目：Windows 注册表 Run、macOS LaunchAgent 与 Linux XDG autostart。默认关闭。 |
 | `src/sshagent/` | 各平台的 SSH Agent 接入方式。 |
 | `src/mcp/` | MCP 客户端配置管理：TOML / JSONC 合并、备份、客户端目录解析和令牌。 |
 | `src/mobile/` | Android 主机与 Go 后端之间的管道协议。 |

@@ -93,6 +93,7 @@ export interface Preferences {
   lineHeight: number;
   confirmClose: boolean;
   closeToTray: boolean;
+  launchAtLogin: boolean;
   terminalHistoryEnabled: boolean;
   terminalHistoryLimit: number;
   keepAliveSeconds: number;

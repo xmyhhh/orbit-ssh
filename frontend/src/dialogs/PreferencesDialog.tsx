@@ -740,6 +740,30 @@ export function PreferencesDialog({
         {activeSection === "behavior" && (
           <section className="preferences-section">
             <div className="settings-label">窗口与应用行为</div>
+            {isDesktop() && !isAndroid() && (
+              <div className="setting-row">
+                <div>
+                  <strong>开机自动启动</strong>
+                  <p className="field-hint">
+                    登录系统后自动打开 Orbit SSH；默认关闭。
+                  </p>
+                </div>
+                <button
+                  className={`switch ${preferences.launchAtLogin ? "on" : ""}`}
+                  role="switch"
+                  aria-label="开机自动启动"
+                  aria-checked={preferences.launchAtLogin}
+                  disabled={busy}
+                  onClick={() =>
+                    void change({
+                      launchAtLogin: !preferences.launchAtLogin,
+                    })
+                  }
+                >
+                  <span />
+                </button>
+              </div>
+            )}
             {(platform === "windows" || platform === "darwin") && (
               <div className="setting-row">
                 <div>

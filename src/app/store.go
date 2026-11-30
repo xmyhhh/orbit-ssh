@@ -54,6 +54,7 @@ type Preferences struct {
 	LineHeight             float64         `json:"lineHeight"`
 	ConfirmClose           bool            `json:"confirmClose"`
 	CloseToTray            bool            `json:"closeToTray"`
+	LaunchAtLogin          bool            `json:"launchAtLogin"`
 	TerminalHistoryEnabled bool            `json:"terminalHistoryEnabled"`
 	TerminalHistoryLimit   int             `json:"terminalHistoryLimit"`
 	KeepAliveSeconds       int             `json:"keepAliveSeconds"`
@@ -81,7 +82,7 @@ type Store struct {
 
 func defaultState() State {
 	return State{Hosts: []Host{},
-		Preferences: Preferences{Theme: "light", HostLayout: "grid", FontSize: 14, LineHeight: 1.35, ConfirmClose: true, CloseToTray: true, TerminalHistoryEnabled: true, TerminalHistoryLimit: 20, KeepAliveSeconds: 30, MCPPort: 8765, Shortcuts: defaultWindowShortcuts()}, KnownHosts: map[string]string{}}
+		Preferences: Preferences{Theme: "light", HostLayout: "grid", FontSize: 14, LineHeight: 1.35, ConfirmClose: true, CloseToTray: true, LaunchAtLogin: false, TerminalHistoryEnabled: true, TerminalHistoryLimit: 20, KeepAliveSeconds: 30, MCPPort: 8765, Shortcuts: defaultWindowShortcuts()}, KnownHosts: map[string]string{}}
 }
 
 func defaultWindowShortcuts() WindowShortcuts {

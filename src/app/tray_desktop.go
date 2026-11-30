@@ -8,6 +8,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"orbitssh/src/autostart"
 	"orbitssh/src/tray"
 )
 
@@ -19,6 +20,7 @@ func (a *App) desktopStartup(ctx context.Context) {
 	a.startup(ctx)
 	if a.store != nil {
 		preferences := a.store.snapshot().Preferences
+		a.syncLaunchAtLogin(preferences.LaunchAtLogin)
 		if preferences.MCPEnabled {
 			if err := a.configureMCP(preferences); err != nil {
 				a.mcpMu.Lock()
@@ -60,4 +62,25 @@ func (a *App) desktopStartup(ctx context.Context) {
 	a.tray.stop = stop
 	a.tray.ready = stop != nil
 	a.tray.mu.Unlock()
+}
+
+// syncLaunchAtLogin reconciles the OS entry with the workspace preference.
+// Writing the entry again when it is enabled also updates a stale executable
+// path after a portable build or installation moved.
+func (a *App) syncLaunchAtLogin(enabled bool) {
+	current, err := autostart.Enabled()
+	if err != nil {
+		log.Printf("Launch at login status: %v", err)
+	}
+	if enabled {
+		if err := autostart.Set(true); err != nil {
+			log.Printf("Launch at login unavailable: %v", err)
+		}
+		return
+	}
+	if current {
+		if err := autostart.Set(false); err != nil {
+			log.Printf("Launch at login cleanup failed: %v", err)
+		}
+	}
 }

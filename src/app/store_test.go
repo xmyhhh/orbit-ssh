@@ -29,6 +29,12 @@ func TestOpenStoreDisablesDirectCommandsWithoutBasePermissions(t *testing.T) {
 	}
 }
 
+func TestDefaultPreferencesDisableLaunchAtLogin(t *testing.T) {
+	if defaultState().Preferences.LaunchAtLogin {
+		t.Fatal("launch at login must default to disabled")
+	}
+}
+
 func TestValidateHostRejectsPublicKeyFile(t *testing.T) {
 	base := Host{
 		ID: "host", Name: "Server", Address: "192.0.2.10", Port: 22,

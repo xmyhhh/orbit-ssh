@@ -209,6 +209,7 @@ export const defaults: Workspace = {
     lineHeight: 1.35,
     confirmClose: true,
     closeToTray: true,
+    launchAtLogin: false,
     terminalHistoryEnabled: true,
     terminalHistoryLimit: 20,
     keepAliveSeconds: 30,
