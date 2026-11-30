@@ -63,7 +63,7 @@ func TestQuoteDesktopExecEscapesReservedCharacters(t *testing.T) {
 		"/opt/Orbit SSH/orbit-ssh": `"/opt/Orbit SSH/orbit-ssh"`,
 		`/tmp/a"b`:                 `"/tmp/a\"b"`,
 		"/tmp/a$b":                 `"/tmp/a\$b"`,
-		"`/tmp/a`b":                "\"/tmp/a\\`b\"",
+		"/tmp/a\x60b":              "\"/tmp/a\\`b\"",
 		`/tmp/a\b`:                 `"/tmp/a\\b"`,
 		"/tmp/a%b":                 `"/tmp/a%%b"`,
 	}
