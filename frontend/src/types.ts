@@ -102,6 +102,8 @@ export interface Preferences {
   mcpAllowTerminalInput: boolean;
   mcpAllowDirectCommands: boolean;
   mcpAllowFileAccess: boolean;
+  mcpAllowFileTransfer: boolean;
+  mcpFileTransferDirectory: string;
   mcpPort: number;
   shortcuts: WindowShortcuts;
 }

@@ -250,6 +250,7 @@ Android 的 APK 仍使用 `android/build.ps1` 本地构建，签名密钥保留�
 | `src/app/tunneling.go`、`x11.go` | 主机共享的本地、远程和 SOCKS5 TCP 转发，以及每个 SSH 终端的 X11 认证与转发。 |
 | `src/app/mcp_server.go`、`mcp_transport.go` | MCP 监听与状态、HTTP 和 JSON-RPC 协议。 |
 | `src/app/mcp_tools.go`、`mcp_terminal.go`、`src/mcp/token.go` | MCP 工具、终端读取与检索、令牌持久化。 |
+| `src/app/mcp_files.go`、`mcp_transfers.go` | MCP 远程文件读取/写入，以及受权限和文件传输目录约束的本机 ↔ 远程单文件上传下载。 |
 | `src/app/mcp_connections.go`、`frontend/src/hooks/useMCPConnections.ts` | MCP 主机创建、凭据保留在后端的连接请求，以及前端终端挂载后启动 SSH 的衔接。 |
 | `src/mcp/`、`src/app/mcp_install_cli.go` | 六种 MCP 客户端的 TOML / JSONC 配置合并与备份、客户端目录解析、桌面一键接入 API，以及启动图形界面前处理的 `install` 命令。 |
 | `src/mobile/`、`src/app/mobile_api.go`、`android/src/` | Android 管道协议、公开 API 白名单与系统接口，复用同一个 Go 后端。 |

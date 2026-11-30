@@ -17,7 +17,78 @@ import (
 	"orbitssh/src/notify"
 )
 
-const mcpFileReadLimit = 512 * 1024
+const mcpFileReadLimit = 256 * 1024
+
+// list_directory caps the number of entries returned in one response. The
+// default keeps routine listings small; the hard maximum bounds a future
+// explicit limit as well.
+const (
+	mcpDirectoryDefaultEntries = 200
+	mcpDirectoryMaxEntries     = 500
+)
+
+func mcpDirectoryEntryLimit(limit int) int {
+	if limit <= 0 {
+		return mcpDirectoryDefaultEntries
+	}
+	if limit > mcpDirectoryMaxEntries {
+		return mcpDirectoryMaxEntries
+	}
+	return limit
+}
+
+// mcpListDirectory is the default, non-paginated listing wrapper. It returns
+// the first page and keeps the historical response shape working.
+func (a *App) mcpListDirectory(sessionID, dir string) (map[string]any, error) {
+	return a.mcpListDirectoryPage(sessionID, dir, 0, 0)
+}
+
+// mcpListDirectoryLimit is the legacy explicit-limit wrapper; callers that
+// only cap the first page can keep using it.
+func (a *App) mcpListDirectoryLimit(sessionID, dir string, limit int) (map[string]any, error) {
+	return a.mcpListDirectoryPage(sessionID, dir, 0, limit)
+}
+
+// mcpListDirectoryPage returns one stable slice of a directory listing.
+// offset < 0 is treated as 0, limit <= 0 uses the default page size and
+// limit > mcpDirectoryMaxEntries is capped. The listing is read whole and
+// then sliced because the SFTP client only exposes ReadDir without an
+// offset parameter; ListDirectory sorts entries deterministically, so
+// repeated calls with the same offset/limit are stable.
+func (a *App) mcpListDirectoryPage(sessionID, dir string, offset, limit int) (map[string]any, error) {
+	if sessionID == "" {
+		return nil, errors.New("session_id 不能为空")
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	limit = mcpDirectoryEntryLimit(limit)
+	directory, err := a.ListDirectory(sessionID, dir)
+	if err != nil {
+		return nil, err
+	}
+	total := len(directory.Files)
+	start := min(offset, total)
+	end := min(start+limit, total)
+	entries := make([]map[string]any, 0, end-start)
+	for _, file := range directory.Files[start:end] {
+		entries = append(entries, map[string]any{
+			"name": file.Name, "size": file.Size, "isDir": file.IsDir,
+			"isSymlink": file.IsSymlink, "modified": file.Modified, "mode": file.Mode,
+		})
+	}
+	// next_offset is null once the page reaches the end of the listing, so
+	// clients can stop instead of guessing from the entry count.
+	var nextOffset any
+	if end < total {
+		nextOffset = end
+	}
+	return map[string]any{
+		"path": directory.Path, "entries": entries,
+		"offset": offset, "limit": limit, "total": total,
+		"next_offset": nextOffset, "truncated": end < total,
+	}, nil
+}
 
 type mcpPendingCommand struct {
 	id        string
@@ -105,24 +176,6 @@ func (a *App) allowMCPFiles() error {
 	return nil
 }
 
-func (a *App) mcpListDirectory(sessionID, dir string) (map[string]any, error) {
-	if sessionID == "" {
-		return nil, errors.New("session_id 不能为空")
-	}
-	directory, err := a.ListDirectory(sessionID, dir)
-	if err != nil {
-		return nil, err
-	}
-	entries := make([]map[string]any, 0, len(directory.Files))
-	for _, file := range directory.Files {
-		entries = append(entries, map[string]any{
-			"name": file.Name, "size": file.Size, "isDir": file.IsDir,
-			"isSymlink": file.IsSymlink, "modified": file.Modified, "mode": file.Mode,
-		})
-	}
-	return map[string]any{"path": directory.Path, "entries": entries}, nil
-}
-
 func (a *App) mcpReadFile(sessionID, filename string) (map[string]any, error) {
 	if sessionID == "" || filename == "" {
 		return nil, errors.New("session_id 和 path 不能为空")
@@ -146,15 +199,17 @@ func (a *App) mcpReadFile(sessionID, filename string) (map[string]any, error) {
 		return nil, err
 	}
 	defer file.Close()
-	data := make([]byte, 0, info.Size())
+	capacity := int(info.Size())
+	if capacity > mcpFileReadLimit {
+		capacity = mcpFileReadLimit
+	}
+	data := make([]byte, 0, capacity)
 	buffer := make([]byte, 32*1024)
 	for len(data) < mcpFileReadLimit {
-		n, readErr := file.Read(buffer)
-		data = append(data, buffer[:n]...)
-		if readErr != nil {
-			break
-		}
-		if n == 0 {
+		chunk := buffer[:min(len(buffer), mcpFileReadLimit-len(data))]
+		n, readErr := file.Read(chunk)
+		data = append(data, chunk[:n]...)
+		if readErr != nil || n == 0 {
 			break
 		}
 	}

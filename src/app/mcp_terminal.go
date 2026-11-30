@@ -1,12 +1,34 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"net"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+)
+
+const (
+	// read_terminal defaults to a small tail so a routine poll does not spend
+	// the whole context window on old output. Explicit max_chars still works
+	// up to the hard cap, which keeps the response size bounded.
+	mcpTerminalDefaultChars = 8192
+	mcpTerminalMaxChars     = 32768
+	// The digest travels with every read response, so only the first bytes of
+	// the SHA-256 sum are encoded (22 base64url characters).
+	mcpTerminalDigestBytes = 16
+	// search_terminal_history returns at most a few recent records, each with
+	// a short context snippet around the match.
+	mcpHistoryDefaultLimit = 5
+	mcpHistoryMaxLimit     = 20
+	mcpHistorySnippetRunes = 240
+	// The snippet keeps some of the text before the match; the rest of the
+	// budget shows what follows it.
+	mcpHistorySnippetLeadRunes = 80
 )
 
 type mcpSessionInfo struct {
@@ -73,14 +95,26 @@ func (a *App) mcpSessions() []mcpSessionInfo {
 }
 
 func (a *App) readMCPTerminal(id string, maxChars int) (string, bool, error) {
+	output, truncated, _, _, err := a.readMCPTerminalSnapshot(id, maxChars, "")
+	return output, truncated, err
+}
+
+// readMCPTerminalSnapshot reads the terminal tail and also returns a stable
+// digest of the full cleaned output. When ifDigest matches the current digest
+// the caller already has this output, so only truncated and digest are
+// returned: output is empty and changed is false. Passing an empty ifDigest
+// always returns the output (changed is true on the first read). The digest is
+// computed from the full cleaned output, not the truncated window, so it stays
+// stable while only old output scrolls out of the returned tail.
+func (a *App) readMCPTerminalSnapshot(id string, maxChars int, ifDigest string) (string, bool, string, bool, error) {
 	if id == "" {
-		return "", false, errors.New("session_id 不能为空")
+		return "", false, "", false, errors.New("session_id 不能为空")
 	}
 	if maxChars < 1 {
-		maxChars = 20000
+		maxChars = mcpTerminalDefaultChars
 	}
-	if maxChars > 100000 {
-		maxChars = 100000
+	if maxChars > mcpTerminalMaxChars {
+		maxChars = mcpTerminalMaxChars
 	}
 	a.mu.Lock()
 	remote := a.sessions[id]
@@ -92,15 +126,27 @@ func (a *App) readMCPTerminal(id string, maxChars int) (string, bool, error) {
 	} else if local != nil && local.output != nil {
 		output = local.output.read()
 	} else {
-		return "", false, errors.New("活动终端会话不存在")
+		return "", false, "", false, errors.New("活动终端会话不存在")
 	}
 	text := cleanTerminalOutput(string(output))
+	digest := mcpTerminalDigest(text)
 	runes := []rune(text)
 	truncated := len(runes) > maxChars
 	if truncated {
 		text = string(runes[len(runes)-maxChars:])
 	}
-	return text, truncated, nil
+	if ifDigest != "" && ifDigest == digest {
+		return "", truncated, digest, false, nil
+	}
+	return text, truncated, digest, true, nil
+}
+
+// mcpTerminalDigest hashes the full cleaned output into a short, URL-safe
+// token. Truncating the hash keeps a read_terminal response small while
+// remaining a practical change detector.
+func mcpTerminalDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return base64.RawURLEncoding.EncodeToString(sum[:mcpTerminalDigestBytes])
 }
 
 func cleanTerminalOutput(output string) string {
@@ -121,10 +167,10 @@ func cleanTerminalOutput(output string) string {
 
 func (a *App) searchMCPTerminalHistory(query, sessionID string, limit int) ([]mcpHistoryMatch, error) {
 	if limit <= 0 {
-		limit = 10
+		limit = mcpHistoryDefaultLimit
 	}
-	if limit > 100 {
-		limit = 100
+	if limit > mcpHistoryMaxLimit {
+		limit = mcpHistoryMaxLimit
 	}
 	if len(query) > 256 {
 		return nil, errors.New("query 最长为 256 字节")
@@ -142,35 +188,66 @@ func (a *App) searchMCPTerminalHistory(query, sessionID string, limit int) ([]mc
 		if needle != "" && index < 0 {
 			continue
 		}
-		snippet := output
-		if needle != "" {
-			runes := []rune(output)
-			needleRunes := []rune(needle)
-			plainIndex := strings.Index(strings.ToLower(output), needle)
-			if plainIndex >= 0 {
-				start := len([]rune(output[:plainIndex])) - 120
-				if start < 0 {
-					start = 0
-				}
-				end := len([]rune(output[:plainIndex])) + len(needleRunes) + 180
-				if end > len(runes) {
-					end = len(runes)
-				}
-				snippet = string(runes[start:end])
-			}
-		}
-		snippetRunes := []rune(snippet)
-		if len(snippetRunes) > 500 {
-			snippet = string(snippetRunes[len(snippetRunes)-500:])
-		}
 		matches = append(matches, mcpHistoryMatch{
 			ID: record.ID, Title: record.Title, Name: record.Name, Subtitle: record.Subtitle,
 			TerminalNumber: record.TerminalNumber, UpdatedAt: record.UpdatedAt,
-			Pinned: record.Pinned, Truncated: record.Truncated, Snippet: snippet,
+			Pinned: record.Pinned, Truncated: record.Truncated,
+			Snippet: mcpHistorySnippet(output, needle),
 		})
 		if len(matches) == limit {
 			break
 		}
 	}
 	return matches, nil
+}
+
+// mcpHistorySnippet bounds the text sent for one history record while keeping
+// the matched text visible. A query is centered in the snippet; an empty query
+// returns the most recent output, which matches the old tail behavior.
+func mcpHistorySnippet(output, needle string) string {
+	runes := []rune(output)
+	if len(runes) <= mcpHistorySnippetRunes {
+		return output
+	}
+	if needle == "" {
+		return string(runes[len(runes)-mcpHistorySnippetRunes:])
+	}
+	index := strings.Index(strings.ToLower(output), needle)
+	if index < 0 || index > len(output) {
+		return string(runes[len(runes)-mcpHistorySnippetRunes:])
+	}
+	matchStart := utf8.RuneCountInString(output[:index])
+	matchLength := utf8.RuneCountInString(needle)
+	if matchLength >= mcpHistorySnippetRunes {
+		// The query itself is longer than the budget: show its start rather
+		// than dropping it from the snippet entirely.
+		end := matchStart + mcpHistorySnippetRunes
+		if end > len(runes) {
+			end = len(runes)
+		}
+		return string(runes[matchStart:end])
+	}
+	matchEnd := matchStart + matchLength
+	start := matchStart - mcpHistorySnippetLeadRunes
+	if start < 0 {
+		start = 0
+	}
+	end := start + mcpHistorySnippetRunes
+	if end < matchEnd {
+		// The match is longer than the room left after the lead context,
+		// so trim the lead instead of cutting the matched text.
+		start = matchEnd - mcpHistorySnippetRunes
+		if start < 0 {
+			start = 0
+		}
+		end = matchEnd
+	}
+	if end > len(runes) {
+		end = len(runes)
+		start = end - mcpHistorySnippetRunes
+		if start < 0 {
+			start = 0
+		}
+	}
+	return string(runes[start:end])
 }

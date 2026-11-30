@@ -35,6 +35,37 @@ func TestDefaultPreferencesDisableLaunchAtLogin(t *testing.T) {
 	}
 }
 
+func TestDefaultPreferencesDisableMCPFileTransfer(t *testing.T) {
+	preferences := defaultState().Preferences
+	if preferences.MCPAllowFileTransfer || preferences.MCPFileTransferDir != "" {
+		t.Fatalf("MCP file transfer must default to disabled without a directory: %+v", preferences)
+	}
+}
+
+func TestOpenStoreDisablesFileTransferWithoutFileAccess(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workspace.json")
+	state := defaultState()
+	state.Preferences.MCPEnabled = true
+	state.Preferences.MCPAllowFileAccess = false
+	state.Preferences.MCPAllowFileTransfer = true
+	state.Preferences.MCPFileTransferDir = filepath.Join(t.TempDir(), "exchange")
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.state.Preferences.MCPAllowFileTransfer {
+		t.Fatal("file transfer must be disabled when file access is off")
+	}
+}
+
 func TestValidateHostRejectsPublicKeyFile(t *testing.T) {
 	base := Host{
 		ID: "host", Name: "Server", Address: "192.0.2.10", Port: 22,

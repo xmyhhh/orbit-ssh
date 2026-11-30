@@ -141,8 +141,9 @@ func TestSendTerminalInputNewlineWaitsForApproval(t *testing.T) {
 	if result.IsError {
 		t.Fatalf("approved input failed: %+v", result)
 	}
-	if value, ok := result.StructuredContent.(map[string]any); ok && value["sent"] != true {
-		t.Fatalf("approved input not marked as sent: %#v", value)
+	var value map[string]any
+	if err := json.Unmarshal([]byte(result.Content[0].Text), &value); err != nil || value["sent"] != true {
+		t.Fatalf("approved input not marked as sent: %#v (%v)", value, err)
 	}
 	if text := terminal.joined(); text != "echo hi\n" {
 		t.Fatalf("unexpected terminal write: %q", text)
@@ -205,10 +206,11 @@ func TestRunCommandStillNeedsApproval(t *testing.T) {
 	if text := terminal.joined(); text != "ls\n" {
 		t.Fatalf("unexpected terminal write: %q", text)
 	}
-	if value, ok := result.StructuredContent.(map[string]any); ok && value["approved"] != true {
-		t.Fatalf("run_command not marked approved: %#v", value)
+	var value map[string]any
+	if err := json.Unmarshal([]byte(result.Content[0].Text), &value); err != nil || value["approved"] != true {
+		t.Fatalf("run_command not marked approved: %#v (%v)", value, err)
 	}
-	if value := result.StructuredContent.(map[string]any); value["message"].(string) != mcpCommandSent {
+	if message, _ := value["message"].(string); message != mcpCommandSent {
 		t.Fatalf("unexpected message: %#v", value["message"])
 	}
 }

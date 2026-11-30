@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -182,6 +183,16 @@ func (a *App) SavePreferences(p Preferences) error {
 	}
 	if !p.MCPEnabled || !p.MCPAllowTerminalInput {
 		p.MCPAllowDirectCommands = false
+	}
+	p.MCPFileTransferDir = strings.TrimSpace(p.MCPFileTransferDir)
+	if p.MCPFileTransferDir != "" && !filepath.IsAbs(p.MCPFileTransferDir) {
+		return errors.New("MCP 文件传输目录必须是绝对路径")
+	}
+	if !p.MCPEnabled || !p.MCPAllowFileAccess {
+		p.MCPAllowFileTransfer = false
+	}
+	if p.MCPAllowFileTransfer && p.MCPFileTransferDir == "" {
+		return errors.New("请先选择 MCP 文件传输目录")
 	}
 	if p.KeepAliveSeconds < 0 || p.KeepAliveSeconds > 300 {
 		return errors.New("保活间隔范围为 0–300 秒")

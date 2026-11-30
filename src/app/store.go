@@ -63,6 +63,8 @@ type Preferences struct {
 	MCPAllowTerminalInput  bool            `json:"mcpAllowTerminalInput"`
 	MCPAllowDirectCommands bool            `json:"mcpAllowDirectCommands"`
 	MCPAllowFileAccess     bool            `json:"mcpAllowFileAccess"`
+	MCPAllowFileTransfer   bool            `json:"mcpAllowFileTransfer"`
+	MCPFileTransferDir     string          `json:"mcpFileTransferDirectory,omitempty"`
 	MCPPort                int             `json:"mcpPort"`
 	Shortcuts              WindowShortcuts `json:"shortcuts"`
 }
@@ -146,6 +148,13 @@ func openStore(path string) (*Store, error) {
 	}
 	if !s.state.Preferences.MCPEnabled || !s.state.Preferences.MCPAllowTerminalInput {
 		s.state.Preferences.MCPAllowDirectCommands = false
+	}
+	s.state.Preferences.MCPFileTransferDir = strings.TrimSpace(s.state.Preferences.MCPFileTransferDir)
+	if s.state.Preferences.MCPFileTransferDir != "" && !filepath.IsAbs(s.state.Preferences.MCPFileTransferDir) {
+		s.state.Preferences.MCPFileTransferDir = ""
+	}
+	if !s.state.Preferences.MCPAllowFileAccess || s.state.Preferences.MCPFileTransferDir == "" {
+		s.state.Preferences.MCPAllowFileTransfer = false
 	}
 	normalizeWindowShortcuts(&s.state.Preferences.Shortcuts)
 	return s, nil

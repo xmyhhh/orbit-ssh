@@ -119,13 +119,13 @@ func (a *App) handleMCPRequest(ctx context.Context, request mcpRequest) (any, *m
 		}
 		return map[string]any{
 			"protocolVersion": version,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": true}},
 			"serverInfo":      map[string]any{"name": "orbit-ssh", "version": "1.0.0"},
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": mcpToolDefinitions()}, nil
+		return map[string]any{"tools": mcpToolDefinitionsForPreferences(a.mcpToolCatalogPreferences())}, nil
 	case "tools/call":
 		var params struct {
 			Name      string                     `json:"name"`
@@ -141,6 +141,17 @@ func (a *App) handleMCPRequest(ctx context.Context, request mcpRequest) (any, *m
 	default:
 		return nil, &mcpRPCError{code: -32601, message: "Method not found"}
 	}
+}
+
+// mcpToolCatalogPreferences returns the preferences used to filter tools/list.
+// tools/list is read-only and may be requested before the workspace is ready,
+// so a missing or failed store falls back to conservative zero preferences
+// instead of panicking or advertising every tool.
+func (a *App) mcpToolCatalogPreferences() Preferences {
+	if err := a.ready(); err != nil {
+		return Preferences{}
+	}
+	return a.store.snapshot().Preferences
 }
 
 func isLocalMCPOrigin(origin string) bool {

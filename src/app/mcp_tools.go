@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -12,44 +13,110 @@ type mcpToolContent struct {
 	Text string `json:"text"`
 }
 
+// mcpToolResult keeps the plain content block as the only payload: every MCP
+// client understands it, while a parallel structuredContent copy only doubles
+// the token cost of each tools/call response.
 type mcpToolResult struct {
-	Content           []mcpToolContent `json:"content"`
-	StructuredContent any              `json:"structuredContent,omitempty"`
-	IsError           bool             `json:"isError,omitempty"`
+	Content []mcpToolContent `json:"content"`
+	IsError bool             `json:"isError,omitempty"`
 }
 
 type mcpReadTerminalArgs struct {
 	SessionID string `json:"session_id"`
 	MaxChars  int    `json:"max_chars"`
+	IfDigest  string `json:"if_digest"`
+}
+
+type mcpHostSummary struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Address    string `json:"address"`
+	Port       int    `json:"port"`
+	Username   string `json:"username"`
+	Group      string `json:"group,omitempty"`
+	AuthType   string `json:"authType"`
+	KeyPath    string `json:"keyPath,omitempty"`
+	JumpHostID string `json:"jumpHostId,omitempty"`
+}
+
+func mcpHostSummaries(hosts []Host) []mcpHostSummary {
+	summaries := make([]mcpHostSummary, 0, len(hosts))
+	for _, host := range hosts {
+		summaries = append(summaries, mcpHostSummary{
+			ID: host.ID, Name: host.Name, Address: host.Address, Port: host.Port,
+			Username: host.Username, Group: host.Group, AuthType: host.AuthType,
+			KeyPath: host.KeyPath, JumpHostID: host.JumpHostID,
+		})
+	}
+	return summaries
 }
 
 func mcpToolDefinitions() []map[string]any {
 	return []map[string]any{
-		{"name": "list_hosts", "description": "列出已保存的 SSH 主机配置，可用返回的 id 调用 connect_host。仅返回配置，不包含密码、私钥内容或口令。", "inputSchema": objectSchema(nil, nil), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
-		{"name": "create_host", "description": "添加并保存 SSH 主机配置，然后可调用 connect_host 建立连接。需启用“允许 AI 创建连接”。不覆盖已有主机，不保存登录密码或私钥口令。", "inputSchema": objectSchema(map[string]any{
-			"name": stringSchema("主机名称；省略时使用 用户名@地址"), "address": stringSchema("IP 地址或域名，不含 ssh:// 或端口"),
+		{"name": "list_hosts", "description": "列出已保存的 SSH 主机摘要，返回的 id 可传给 connect_host。不返回密码、私钥内容或口令。", "inputSchema": objectSchema(nil, nil), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
+		{"name": "create_host", "description": "保存新的 SSH 主机，之后可 connect_host。需启用“允许 AI 创建连接”。不覆盖已有主机，不保存登录密码或私钥口令。", "inputSchema": objectSchema(map[string]any{
+			"name": stringSchema("主机名称；省略时为 用户名@地址"), "address": stringSchema("IP 或域名，不含 ssh:// 和端口"),
 			"port": integerSchema("SSH 端口；默认 22", 65535), "username": stringSchema("SSH 登录用户名"),
-			"auth_type":    map[string]any{"type": "string", "enum": []string{"password", "key", "agent"}, "description": "认证方式；提供 key_path 时默认为 key，否则为 password"},
-			"key_path":     stringSchema("本机 SSH 私钥路径；key 认证必填，不是私钥内容"),
-			"jump_host_id": stringSchema("已保存的跳板机主机 id；省略时直连目标主机"),
+			"auth_type":    map[string]any{"type": "string", "enum": []string{"password", "key", "agent"}, "description": "认证方式；默认：有 key_path 用 key，否则 password"},
+			"key_path":     stringSchema("本机私钥路径，不是私钥内容；key 认证必填"),
+			"jump_host_id": stringSchema("已保存的跳板机主机 id；省略时直连目标"),
 			"group":        stringSchema("主机分组；可省略"),
 		}, []string{"address", "username"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false}},
-		{"name": "connect_host", "description": "为已保存主机新建独立 SSH 终端，并在 Orbit SSH 窗口显示，返回 sessionId 后可读写该终端。需启用“允许 AI 创建连接”并保持应用界面运行。可选 name 为新终端命名；不提供时使用主机名称。优先使用本机保存的凭据；也可提供仅本次使用的 password 或 passphrase。首次连接若返回 HOST_KEY_UNKNOWN，核对指纹后传 accepted_fingerprint 重试；已知指纹变化始终拒绝。", "inputSchema": objectSchema(map[string]any{
-			"host_id": stringSchema("list_hosts 或 create_host 返回的主机 id"), "name": stringSchema("新终端会话名称；最多 80 个字符，省略时使用主机名称"),
-			"password":   stringSchema("仅本次连接使用的登录密码；省略时使用已保存密码"),
-			"passphrase": stringSchema("仅本次连接使用的私钥口令；省略时使用已保存口令"), "accepted_fingerprint": stringSchema("已核对的首次连接 SHA256 指纹；已信任主机可省略"),
+		{"name": "connect_host", "description": "为已保存主机新建 SSH 终端并在窗口显示，返回 sessionId 后可读写该终端。需启用“允许 AI 创建连接”且应用保持运行。优先使用已保存凭据，可用仅本次的 password 或 passphrase。首次连接返回 HOST_KEY_UNKNOWN 时，核对指纹后传 accepted_fingerprint 重试；指纹变化始终拒绝。", "inputSchema": objectSchema(map[string]any{
+			"host_id": stringSchema("主机 id，来自 list_hosts 或 create_host"), "name": stringSchema("终端名称，最多 80 字符；省略时用主机名称"),
+			"password":   stringSchema("仅本次连接使用的登录密码；省略时用已保存密码"),
+			"passphrase": stringSchema("仅本次连接使用的私钥口令；省略时用已保存口令"), "accepted_fingerprint": stringSchema("已核对的首次连接 SHA256 指纹；已信任主机可省略"),
 		}, []string{"host_id"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false}},
-		{"name": "list_sessions", "description": "列出 Orbit SSH 当前打开的 SSH、本地 Shell 和 WSL 终端会话，包括自定义名称和默认名称。unrestricted 为 true 表示用户对该窗口开启了完全放行，MCP 输入不再弹确认；没有特殊需求时，优先把命令发送到 unrestricted 会话。", "inputSchema": objectSchema(nil, nil), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
-		{"name": "rename_session", "description": "重命名一个活动终端会话。名称会显示在终端标签、分屏标题和终端历史中，并与 list_sessions 同步。传空名称可恢复默认名称。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "name": stringSchema("新的会话名称；最多 80 个字符，留空恢复默认名称")}, []string{"session_id", "name"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true}},
-		{"name": "read_terminal", "description": "读取一个活动终端最近的输出文本。输出会去除 ANSI 控制序列；最多返回 100000 个字符。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "max_chars": integerSchema("最多返回的字符数", 100000)}, []string{"session_id"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
-		{"name": "search_terminal_history", "description": "搜索已保存的终端输出历史；省略 query 时返回最近记录。", "inputSchema": objectSchema(map[string]any{"query": stringSchema("要查找的文字；可省略"), "session_id": stringSchema("仅搜索指定会话的历史；可省略"), "limit": integerSchema("最多返回的记录数", 100)}, nil), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
-		{"name": "send_terminal_input", "description": "向一个活动终端发送原样文本。必须先启用偏好设置中的“允许 AI 输入终端”。包含换行或回车的文本等同于执行命令，需要用户在 Orbit SSH 界面确认后才会发送；用户对窗口开启完全放行后无需确认。无换行的文本（交互应答、不完整命令）直接输入，不弹确认。需要确认时可填写 reason 说明执行原因，会显示在审批弹窗中。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "text": stringSchema("要发送的终端文本；命令执行需自行包含换行"), "reason": mcpReasonSchema()}, []string{"session_id", "text"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
-		{"name": "list_directory", "description": "列出远程目录内容。需启用“允许 AI 访问文件”。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "path": stringSchema("远程绝对路径；省略时使用登录目录")}, []string{"session_id"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
-		{"name": "read_file", "description": "读取远程文本文件，最多 512 KB。二进制内容以 base64 返回。需启用“允许 AI 访问文件”。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "path": stringSchema("远程绝对路径")}, []string{"session_id", "path"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
-		{"name": "write_file", "description": "用给定 UTF-8 内容覆盖远程文本文件。需同时启用“允许 AI 访问文件”和“允许 AI 输入终端”。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "path": stringSchema("远程绝对路径"), "content": stringSchema("完整的新文件内容，最多 2 MB")}, []string{"session_id", "path", "content"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true}},
-		{"name": "get_metrics", "description": "读取服务器 CPU、内存、磁盘、网络速率、磁盘 I/O、温度和前 500 个进程。只读。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID")}, []string{"session_id"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
+		{"name": "list_sessions", "description": "列出当前 SSH、本地 Shell 和 WSL 终端会话及名称。unrestricted=true 表示该窗口完全放行、MCP 输入不再确认；无特殊需求时优先使用这类会话。", "inputSchema": objectSchema(nil, nil), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
+		{"name": "rename_session", "description": "重命名活动终端，同步到标签、分屏标题和终端历史。名称最多 80 字符，留空恢复默认名称。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "name": stringSchema("新名称，最多 80 字符；留空恢复默认")}, []string{"session_id", "name"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true}},
+		{"name": "read_terminal", "description": fmt.Sprintf("读取活动终端最近的输出，去除 ANSI 控制序列；默认返回 %d 个字符，最多 %d 个字符。传入上次返回的 if_digest 且内容未变化时不重复返回输出。", mcpTerminalDefaultChars, mcpTerminalMaxChars), "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "max_chars": integerSchemaDefault(fmt.Sprintf("返回的字符数；默认 %d，最多 %d", mcpTerminalDefaultChars, mcpTerminalMaxChars), mcpTerminalMaxChars, mcpTerminalDefaultChars), "if_digest": stringSchema("上次返回的 digest；相同内容时跳过 output")}, []string{"session_id"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
+		{"name": "search_terminal_history", "description": "搜索已保存的终端历史；省略 query 时返回最近记录。", "inputSchema": objectSchema(map[string]any{"query": stringSchema("要查找的文字；省略时返回最近记录"), "session_id": stringSchema("仅搜索指定会话；可省略"), "limit": integerSchemaDefault(fmt.Sprintf("最多返回的记录数；默认 %d，最多 %d", mcpHistoryDefaultLimit, mcpHistoryMaxLimit), mcpHistoryMaxLimit, mcpHistoryDefaultLimit)}, nil), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
+		{"name": "send_terminal_input", "description": "向活动终端发送原样文本。需启用“允许 AI 输入终端”。含换行或回车等同于执行命令，需在 Orbit SSH 界面确认；完全放行的窗口直接发送。无换行的文本直接输入。可选 reason 说明执行原因，显示在审批弹窗中。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "text": stringSchema("要发送的终端文本；执行命令需自带换行"), "reason": mcpReasonSchema()}, []string{"session_id", "text"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
+		{"name": "list_directory", "description": fmt.Sprintf("分页列出远程目录内容，默认每页 %d 项，最多 %d 项。用 next_offset 请求下一页。需启用“允许 AI 访问文件”。", mcpDirectoryDefaultEntries, mcpDirectoryMaxEntries), "inputSchema": objectSchema(map[string]any{
+			"session_id": stringSchema("Orbit SSH 会话 ID"),
+			"path":       stringSchema("远程绝对路径；省略时用登录目录"),
+			"offset":     integerSchemaDefault("起始偏移；默认 0", 2147483647, 0),
+			"limit":      integerSchemaDefault(fmt.Sprintf("每页项目数；默认 %d，最多 %d", mcpDirectoryDefaultEntries, mcpDirectoryMaxEntries), mcpDirectoryMaxEntries, mcpDirectoryDefaultEntries),
+		}, []string{"session_id"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
+		{"name": "read_file", "description": fmt.Sprintf("读取远程文本文件，最多 %d KB；二进制内容以 base64 返回。需启用“允许 AI 访问文件”。", mcpFileReadLimit/1024), "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "path": stringSchema("远程绝对路径")}, []string{"session_id", "path"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
+		{"name": "write_file", "description": "用 UTF-8 内容覆盖远程文本文件。需同时启用“允许 AI 访问文件”和“允许 AI 输入终端”。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "path": stringSchema("远程绝对路径"), "content": stringSchema("完整的新文件内容，最多 2 MB")}, []string{"session_id", "path", "content"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true}},
+		{"name": "upload_file", "description": "上传本机单个文件到远程主机，最大 100 MB。本机路径须位于 MCP 文件传输目录内。需启用“允许 AI 访问文件”和“允许 AI 传输文件”；overwrite=true 覆盖时需用户确认。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "local_path": stringSchema("本机绝对路径，须位于 MCP 文件传输目录内"), "remote_path": stringSchema("远程绝对路径，含文件名"), "overwrite": boolSchema("是否允许覆盖；默认 false，覆盖时需确认")}, []string{"session_id", "local_path", "remote_path"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
+		{"name": "download_file", "description": "下载远程主机的单个文件到本机，最大 100 MB。本机路径须位于 MCP 文件传输目录内。需启用“允许 AI 访问文件”和“允许 AI 传输文件”；overwrite=true 覆盖时需用户确认。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "remote_path": stringSchema("远程绝对路径"), "local_path": stringSchema("本机绝对路径，须位于 MCP 文件传输目录内"), "overwrite": boolSchema("是否允许覆盖；默认 false，覆盖时需确认")}, []string{"session_id", "remote_path", "local_path"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
+		{"name": "get_metrics", "description": fmt.Sprintf("读取紧凑的 CPU、内存、磁盘和进程摘要，默认最多 %d 个进程，最多 %d 个；只读。", mcpMetricsDefaultProcessLimit, mcpMetricsMaxProcessLimit), "inputSchema": objectSchema(map[string]any{
+			"session_id":    stringSchema("Orbit SSH 会话 ID"),
+			"process_limit": integerSchemaDefault(fmt.Sprintf("返回的进程数；默认 %d，最多 %d", mcpMetricsDefaultProcessLimit, mcpMetricsMaxProcessLimit), mcpMetricsMaxProcessLimit, mcpMetricsDefaultProcessLimit),
+		}, []string{"session_id"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
 		{"name": "kill_process", "description": "向远程进程发送 TERM、KILL、HUP 等信号。需启用“允许 AI 输入终端”。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "pid": integerSchema("目标进程 ID", 4194304), "signal": map[string]any{"type": "string", "enum": []string{"TERM", "KILL", "HUP", "INT", "QUIT", "STOP", "CONT", "USR1", "USR2"}, "description": "信号；默认 TERM"}}, []string{"session_id", "pid"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
-		{"name": "run_command", "description": "提议一条命令，在 Orbit SSH 界面等待用户确认后才发送到终端；用户对窗口开启完全放行后直接发送。需启用“允许 AI 输入终端”。可选 reason 用一句话说明为什么需要执行这条命令，会显示在审批弹窗中；省略时弹窗只显示命令。确认后使用 read_terminal 查看结果。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "command": stringSchema("要执行的命令，不含结尾换行"), "reason": mcpReasonSchema()}, []string{"session_id", "command"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
+		{"name": "run_command", "description": "提议一条命令，在 Orbit SSH 界面确认后发送到终端；完全放行的窗口直接发送。需启用“允许 AI 输入终端”。可选 reason 用一句话说明执行原因，显示在审批弹窗中；结果用 read_terminal 查看。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "command": stringSchema("要执行的命令，不含结尾换行"), "reason": mcpReasonSchema()}, []string{"session_id", "command"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
+	}
+}
+
+func mcpToolDefinitionsForPreferences(preferences Preferences) []map[string]any {
+	all := mcpToolDefinitions()
+	tools := make([]map[string]any, 0, len(all))
+	for _, tool := range all {
+		name, _ := tool["name"].(string)
+		if mcpToolAvailableForPreferences(name, preferences) {
+			tools = append(tools, tool)
+		}
+	}
+	return tools
+}
+
+func mcpToolAvailableForPreferences(name string, preferences Preferences) bool {
+	switch name {
+	case "create_host", "connect_host":
+		return preferences.MCPAllowConnections
+	case "send_terminal_input", "kill_process", "run_command":
+		return preferences.MCPAllowTerminalInput
+	case "list_directory", "read_file":
+		return preferences.MCPAllowFileAccess
+	case "write_file":
+		return preferences.MCPAllowFileAccess && preferences.MCPAllowTerminalInput
+	case "upload_file", "download_file":
+		return preferences.MCPAllowFileAccess && preferences.MCPAllowFileTransfer
+	default:
+		return true
 	}
 }
 
@@ -82,10 +149,20 @@ func integerSchema(description string, maximum int) map[string]any {
 	return map[string]any{"type": "integer", "description": description, "minimum": 1, "maximum": maximum}
 }
 
+func integerSchemaDefault(description string, maximum, defaultValue int) map[string]any {
+	schema := integerSchema(description, maximum)
+	schema["default"] = defaultValue
+	return schema
+}
+
+func boolSchema(description string) map[string]any {
+	return map[string]any{"type": "boolean", "description": description, "default": false}
+}
+
 func knownMCPTool(name string) bool {
 	switch name {
 	case "list_hosts", "create_host", "connect_host", "list_sessions", "rename_session", "read_terminal", "search_terminal_history", "send_terminal_input",
-		"list_directory", "read_file", "write_file", "get_metrics", "kill_process", "run_command":
+		"list_directory", "read_file", "write_file", "upload_file", "download_file", "get_metrics", "kill_process", "run_command":
 		return true
 	default:
 		return false
@@ -102,7 +179,7 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 	switch name {
 	case "list_hosts":
 		if err = a.ready(); err == nil {
-			value = map[string]any{"hosts": a.store.snapshot().Hosts}
+			value = map[string]any{"hosts": mcpHostSummaries(a.store.snapshot().Hosts)}
 		}
 	case "create_host":
 		var args mcpCreateHostArgs
@@ -137,8 +214,10 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 		if err = decodeMCPArguments(arguments, &args); err == nil {
 			var output string
 			var truncated bool
-			output, truncated, err = a.readMCPTerminal(args.SessionID, args.MaxChars)
-			value = map[string]any{"sessionId": args.SessionID, "output": output, "truncated": truncated}
+			var digest string
+			var changed bool
+			output, truncated, digest, changed, err = a.readMCPTerminalSnapshot(args.SessionID, args.MaxChars, args.IfDigest)
+			value = map[string]any{"sessionId": args.SessionID, "output": output, "truncated": truncated, "digest": digest, "changed": changed}
 		}
 	case "search_terminal_history":
 		var args struct {
@@ -186,10 +265,12 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 		var args struct {
 			SessionID string `json:"session_id"`
 			Path      string `json:"path"`
+			Offset    int    `json:"offset"`
+			Limit     int    `json:"limit"`
 		}
 		if err = decodeMCPArguments(arguments, &args); err == nil {
 			if err = a.allowMCPFiles(); err == nil {
-				value, err = a.mcpListDirectory(args.SessionID, args.Path)
+				value, err = a.mcpListDirectoryPage(args.SessionID, args.Path, args.Offset, args.Limit)
 			}
 		}
 	case "read_file":
@@ -213,14 +294,37 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 				value, err = a.mcpWriteFile(args.SessionID, args.Path, args.Content)
 			}
 		}
-	case "get_metrics":
+	case "upload_file":
 		var args struct {
-			SessionID string `json:"session_id"`
+			SessionID  string `json:"session_id"`
+			LocalPath  string `json:"local_path"`
+			RemotePath string `json:"remote_path"`
+			Overwrite  bool   `json:"overwrite"`
 		}
 		if err = decodeMCPArguments(arguments, &args); err == nil {
-			var metrics Metrics
-			metrics, err = a.mcpMetrics(args.SessionID)
-			value = map[string]any{"metrics": metrics}
+			if err = a.allowMCPFiles(); err == nil {
+				value, err = a.mcpUploadFile(ctx, args.SessionID, args.LocalPath, args.RemotePath, args.Overwrite)
+			}
+		}
+	case "download_file":
+		var args struct {
+			SessionID  string `json:"session_id"`
+			RemotePath string `json:"remote_path"`
+			LocalPath  string `json:"local_path"`
+			Overwrite  bool   `json:"overwrite"`
+		}
+		if err = decodeMCPArguments(arguments, &args); err == nil {
+			if err = a.allowMCPFiles(); err == nil {
+				value, err = a.mcpDownloadFile(ctx, args.SessionID, args.RemotePath, args.LocalPath, args.Overwrite)
+			}
+		}
+	case "get_metrics":
+		var args struct {
+			SessionID    string `json:"session_id"`
+			ProcessLimit int    `json:"process_limit"`
+		}
+		if err = decodeMCPArguments(arguments, &args); err == nil {
+			value, err = a.mcpMetricsSummary(args.SessionID, args.ProcessLimit)
 		}
 	case "kill_process":
 		var args struct {
@@ -261,7 +365,7 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 	if marshalErr != nil {
 		return mcpToolResult{Content: []mcpToolContent{{Type: "text", Text: marshalErr.Error()}}, IsError: true}
 	}
-	return mcpToolResult{Content: []mcpToolContent{{Type: "text", Text: string(data)}}, StructuredContent: value}
+	return mcpToolResult{Content: []mcpToolContent{{Type: "text", Text: string(data)}}}
 }
 
 func decodeMCPArguments(arguments map[string]json.RawMessage, target any) error {

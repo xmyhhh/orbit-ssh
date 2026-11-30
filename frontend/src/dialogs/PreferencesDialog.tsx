@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Check,
   Clipboard,
+  FolderOpen,
   Monitor,
   Moon,
   PlugZap,
@@ -70,6 +71,7 @@ export function PreferencesDialog({
   const [mcpCopied, setMcpCopied] = useState<MCPClient | "">("");
   const [installingMCP, setInstallingMCP] = useState(false);
   const [mcpInstall, setMcpInstall] = useState<MCPInstallResult | null>(null);
+  const [choosingTransferDir, setChoosingTransferDir] = useState(false);
   const mcpClientName = mcpClients.find(
     (client) => client.target === mcpClient,
   )!.name;
@@ -191,6 +193,18 @@ export function PreferencesDialog({
     } finally {
       setInstallingMCP(false);
       setBusy(false);
+    }
+  }
+  async function chooseTransferDirectory() {
+    setChoosingTransferDir(true);
+    setError("");
+    try {
+      const selected = await backend().SelectLocalDirectory();
+      if (selected) await change({ mcpFileTransferDirectory: selected });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setChoosingTransferDir(false);
     }
   }
   const availableSections = preferenceSections.filter(
@@ -431,6 +445,7 @@ export function PreferencesDialog({
                           mcpAllowTerminalInput: false,
                           mcpAllowDirectCommands: false,
                           mcpAllowFileAccess: false,
+                          mcpAllowFileTransfer: false,
                         }
                       : { mcpEnabled: true },
                   )
@@ -567,12 +582,68 @@ export function PreferencesDialog({
                     onClick={() =>
                       void change({
                         mcpAllowFileAccess: !preferences.mcpAllowFileAccess,
+                        ...(preferences.mcpAllowFileAccess
+                          ? { mcpAllowFileTransfer: false }
+                          : {}),
                       })
                     }
                   >
                     <span />
                   </button>
                 </div>
+                {preferences.mcpAllowFileAccess && (
+                  <>
+                    <div className="setting-row">
+                      <div>
+                        <strong>允许 AI 传输文件</strong>
+                        <p className="field-hint">
+                          允许 AI 上传和下载单个文件；仅限下方传输目录内的本机路径，默认关闭。
+                        </p>
+                      </div>
+                      <button
+                        className={`switch ${preferences.mcpAllowFileTransfer ? "on" : ""}`}
+                        role="switch"
+                        aria-label="允许 AI 传输文件"
+                        aria-checked={preferences.mcpAllowFileTransfer}
+                        disabled={
+                          busy || !preferences.mcpFileTransferDirectory
+                        }
+                        onClick={() =>
+                          void change({
+                            mcpAllowFileTransfer:
+                              !preferences.mcpAllowFileTransfer,
+                          })
+                        }
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="setting-row">
+                      <div>
+                        <strong>MCP 文件传输目录</strong>
+                        <p className="field-hint">
+                          AI
+                          只能读取或写入此目录内的本机文件；目录外路径、符号链接和非普通文件会被拒绝。
+                        </p>
+                        <div className="mcp-transfer-directory">
+                          <code>
+                            {preferences.mcpFileTransferDirectory ||
+                              "尚未选择目录"}
+                          </code>
+                          <button
+                            className="text-button"
+                            type="button"
+                            disabled={busy || choosingTransferDir}
+                            onClick={() => void chooseTransferDirectory()}
+                          >
+                            <FolderOpen size={14} aria-hidden="true" />
+                            {choosingTransferDir ? "正在选择…" : "选择目录"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
                 <div className="setting-row">
                   <div>
                     <strong>

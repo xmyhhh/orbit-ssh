@@ -218,6 +218,8 @@ export const defaults: Workspace = {
     mcpAllowTerminalInput: false,
     mcpAllowDirectCommands: false,
     mcpAllowFileAccess: false,
+    mcpAllowFileTransfer: false,
+    mcpFileTransferDirectory: "",
     mcpPort: 8765,
     shortcuts: defaultShortcuts,
   },
