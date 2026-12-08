@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import type { DragEvent } from "react";
 import {
   ArrowUpRight,
   Copy,
   Ellipsis,
+  GripVertical,
   Pencil,
   Server,
   Star,
@@ -10,6 +12,7 @@ import {
 } from "lucide-react";
 import { errorText, writeClipboard } from "./bridge";
 import HostContextMenu from "./HostContextMenu";
+import type { HostDropPlacement } from "./hostOrder";
 import type { Host } from "./types";
 
 export default function HostCard({
@@ -20,6 +23,15 @@ export default function HostCard({
   onDelete,
   onFavorite,
   onNotify,
+  reorderable = false,
+  dragging = false,
+  dropPlacement = null,
+  reorderAxis = "horizontal",
+  onDragStart,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onDragEnd,
 }: {
   host: Host;
   online: boolean;
@@ -28,6 +40,15 @@ export default function HostCard({
   onDelete: () => void;
   onFavorite: () => void;
   onNotify?: (message: string) => void;
+  reorderable?: boolean;
+  dragging?: boolean;
+  dropPlacement?: HostDropPlacement | null;
+  reorderAxis?: "horizontal" | "vertical";
+  onDragStart?: () => void;
+  onDragOver?: (placement: HostDropPlacement) => void;
+  onDragLeave?: () => void;
+  onDrop?: (sourceId: string, placement: HostDropPlacement) => void;
+  onDragEnd?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
@@ -54,10 +75,58 @@ export default function HostCard({
       .then(() => onNotify?.(message))
       .catch((error) => onNotify?.(`复制失败：${errorText(error)}`));
   }
+  function placement(event: DragEvent<HTMLElement>): HostDropPlacement {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const after =
+      reorderAxis === "vertical"
+        ? event.clientY > bounds.top + bounds.height / 2
+        : event.clientX > bounds.left + bounds.width / 2;
+    return after ? "after" : "before";
+  }
   return (
     <article
-      className="host-card"
-      title={online ? "双击新建终端" : "双击连接"}
+      className={`host-card ${dragging ? "dragging" : ""} ${
+        dropPlacement === "before" ? "drop-before" : ""
+      } ${dropPlacement === "after" ? "drop-after" : ""}`}
+      title={
+        reorderable
+          ? online
+            ? "拖拽调整顺序；双击新建终端"
+            : "拖拽调整顺序；双击连接"
+          : online
+            ? "双击新建终端"
+            : "双击连接"
+      }
+      draggable={reorderable}
+      onDragStart={(event) => {
+        if (!reorderable) return;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", host.id);
+        onDragStart?.();
+      }}
+      onDragOver={(event) => {
+        if (!reorderable) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        onDragOver?.(placement(event));
+      }}
+      onDragLeave={(event) => {
+        if (!reorderable) return;
+        const nextTarget = event.relatedTarget;
+        if (
+          nextTarget instanceof Node &&
+          event.currentTarget.contains(nextTarget)
+        )
+          return;
+        onDragLeave?.();
+      }}
+      onDrop={(event) => {
+        if (!reorderable) return;
+        event.preventDefault();
+        const sourceId = event.dataTransfer.getData("text/plain");
+        onDrop?.(sourceId, placement(event));
+      }}
+      onDragEnd={() => onDragEnd?.()}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuOpen(false);
@@ -73,6 +142,15 @@ export default function HostCard({
       }}
     >
       <div className="host-card-top">
+        {reorderable && (
+          <span
+            className="host-drag-handle"
+            aria-hidden="true"
+            title="拖拽调整顺序"
+          >
+            <GripVertical size={15} />
+          </span>
+        )}
         <span className={`host-icon ${host.color}`}>
           <Server size={22} strokeWidth={1.6} />
         </span>

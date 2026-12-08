@@ -150,6 +150,13 @@ func (a *App) DeleteHost(id string) error {
 	return nil
 }
 
+func (a *App) ReorderHosts(ids []string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.store.reorderHosts(ids)
+}
+
 func (a *App) SavePreferences(p Preferences) error {
 	if err := a.ready(); err != nil {
 		return err

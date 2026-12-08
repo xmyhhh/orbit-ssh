@@ -1,5 +1,7 @@
 import { Download, Plus, Search, Server, Upload, X } from "lucide-react";
+import { useState } from "react";
 import type { Host, Preferences, Session } from "./types";
+import type { HostDropPlacement } from "./hostOrder";
 import LayoutSwitch from "./LayoutSwitch";
 import HostCard from "./HostCard";
 
@@ -21,6 +23,7 @@ export default function HostsPage({
   onEdit,
   onDelete,
   onFavorite,
+  onReorder,
   onShowAll,
   onImportSSHConfig,
   onExport,
@@ -42,12 +45,22 @@ export default function HostsPage({
   onEdit: (host: Host) => void;
   onDelete: (host: Host) => void;
   onFavorite: (host: Host) => void;
+  onReorder?: (
+    sourceId: string,
+    targetId: string,
+    placement: HostDropPlacement,
+  ) => Promise<void> | void;
   onShowAll: () => void;
   onImportSSHConfig: () => void;
   onExport: () => void;
   onImport: () => void;
   onNotify?: (message: string) => void;
 }) {
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    placement: HostDropPlacement;
+  } | null>(null);
   let filtered = hosts.filter(
     (h) =>
       (!group || h.group === group) &&
@@ -60,6 +73,7 @@ export default function HostsPage({
     filtered = filtered
       .filter((h) => h.lastConnected)
       .sort((a, b) => b.lastConnected.localeCompare(a.lastConnected));
+  const reorderable = Boolean(onReorder) && filter !== "recent";
   return (
     <div className="workspace-columns">
       <div className="hosts-section">
@@ -176,6 +190,36 @@ export default function HostsPage({
                 onDelete={() => onDelete(h)}
                 onFavorite={() => onFavorite(h)}
                 onNotify={onNotify}
+                reorderable={reorderable}
+                dragging={draggingId === h.id}
+                dropPlacement={
+                  dropTarget?.id === h.id ? dropTarget.placement : null
+                }
+                reorderAxis={layout === "list" ? "vertical" : "horizontal"}
+                onDragStart={() => {
+                  setDraggingId(h.id);
+                  setDropTarget(null);
+                }}
+                onDragOver={(placement) => {
+                  if (draggingId === h.id) return;
+                  setDropTarget({ id: h.id, placement });
+                }}
+                onDragLeave={() =>
+                  setDropTarget((current) =>
+                    current?.id === h.id ? null : current,
+                  )
+                }
+                onDrop={(sourceId, placement) => {
+                  const source = sourceId || draggingId || "";
+                  setDraggingId(null);
+                  setDropTarget(null);
+                  if (source && source !== h.id)
+                    void onReorder?.(source, h.id, placement);
+                }}
+                onDragEnd={() => {
+                  setDraggingId(null);
+                  setDropTarget(null);
+                }}
               />
             ))}
           </div>

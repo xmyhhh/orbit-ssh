@@ -14,7 +14,7 @@ var mobileMethods = map[string]bool{}
 
 func init() {
 	for _, name := range []string{
-		"GetPlatform", "GetWSLInfo", "LoadState", "SaveHost", "DeleteHost",
+		"GetPlatform", "GetWSLInfo", "LoadState", "SaveHost", "DeleteHost", "ReorderHosts",
 		"SavePreferences", "SelectKeyFile", "SelectXAuthorityFile", "DataDirectory",
 		"SaveKeyPassphrase", "ForgetKeyPassphrase", "HasSavedPassword", "SavePassword", "ForgetPassword",
 		"TrustedFingerprint", "ForgetHostKey",

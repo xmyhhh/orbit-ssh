@@ -268,6 +268,39 @@
   border-color: var(--line-strong);
   box-shadow: var(--shadow);
 }
+.host-card[draggable="true"] {
+  cursor: grab;
+}
+.host-card[draggable="true"]:active {
+  cursor: grabbing;
+}
+.host-card.dragging {
+  opacity: 0.55;
+}
+.host-card.drop-before {
+  border-color: var(--accent);
+  box-shadow: -3px 0 0 var(--accent);
+}
+.host-card.drop-after {
+  border-color: var(--accent);
+  box-shadow: 3px 0 0 var(--accent);
+}
+.host-cards.list .host-card.drop-before {
+  box-shadow: 0 -3px 0 var(--accent);
+}
+.host-cards.list .host-card.drop-after {
+  box-shadow: 0 3px 0 var(--accent);
+}
+.host-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  margin-left: -4px;
+  color: var(--muted);
+  flex-shrink: 0;
+  cursor: grab;
+}
 .host-card-top {
   display: flex;
   align-items: center;

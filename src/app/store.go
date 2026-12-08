@@ -324,3 +324,39 @@ func (s *Store) saveHost(h Host) error {
 	}
 	return nil
 }
+
+func (s *Store) reorderHosts(ids []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	previous := append([]Host{}, s.state.Hosts...)
+	if len(ids) != len(previous) {
+		return errors.New("主机顺序已变化，请刷新后重试")
+	}
+	byID := make(map[string]Host, len(previous))
+	for _, host := range previous {
+		byID[host.ID] = host
+	}
+	ordered := make([]Host, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			return errors.New("主机顺序已变化，请刷新后重试")
+		}
+		host, ok := byID[id]
+		if !ok {
+			return errors.New("主机顺序已变化，请刷新后重试")
+		}
+		seen[id] = true
+		ordered = append(ordered, host)
+	}
+	if len(seen) != len(previous) {
+		return errors.New("主机顺序已变化，请刷新后重试")
+	}
+	s.state.Hosts = ordered
+	if err := s.persistLocked(); err != nil {
+		s.state.Hosts = previous
+		return err
+	}
+	return nil
+}

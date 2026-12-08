@@ -67,6 +67,7 @@ interface Backend {
   LoadState(): Promise<Workspace>;
   SaveHost(host: Host): Promise<void>;
   DeleteHost(id: string): Promise<void>;
+  ReorderHosts(ids: string[]): Promise<void>;
   SavePreferences(preferences: Preferences): Promise<void>;
   SelectKeyFile(): Promise<string>;
   SelectXAuthorityFile(): Promise<string>;

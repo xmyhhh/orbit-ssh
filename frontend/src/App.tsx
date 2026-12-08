@@ -74,6 +74,8 @@ import {
 import AppSidebar from "./AppSidebar";
 import HostsPage from "./HostsPage";
 import type { HostFilter } from "./HostsPage";
+import { reorderHosts } from "./hostOrder";
+import type { HostDropPlacement } from "./hostOrder";
 import type { Workflow as WorkflowDefinition } from "./workflows";
 import { moveTabFocus, pageNames } from "./navigation";
 import type { Page } from "./navigation";
@@ -634,6 +636,29 @@ export default function App() {
     });
     notify(exists ? "主机设置已更新" : "主机已添加");
   }
+  async function reorderHost(
+    sourceId: string,
+    targetId: string,
+    placement: HostDropPlacement,
+  ) {
+    const previousHosts = stateRef.current.hosts;
+    const nextHosts = reorderHosts(
+      previousHosts,
+      sourceId,
+      targetId,
+      placement,
+    );
+    if (nextHosts === previousHosts) return;
+    update({ ...stateRef.current, hosts: nextHosts });
+    try {
+      if (isDesktop())
+        await backend().ReorderHosts(nextHosts.map((host) => host.id));
+    } catch (error) {
+      if (stateRef.current.hosts === nextHosts)
+        update({ ...stateRef.current, hosts: previousHosts });
+      notify(`调整顺序失败：${errorText(error)}`);
+    }
+  }
   async function savePreferences(preferences: Preferences) {
     const previous = stateRef.current.preferences;
     update({ ...stateRef.current, preferences });
@@ -1146,6 +1171,7 @@ export default function App() {
                             favorite: !host.favorite,
                           }).catch((error) => notify(errorText(error)))
                         }
+                        onReorder={reorderHost}
                         onShowAll={() => {
                           setQuery("");
                           setFilter("all");

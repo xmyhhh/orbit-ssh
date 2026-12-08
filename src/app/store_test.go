@@ -107,3 +107,63 @@ func TestValidateHostAllowsPublicKeyPathForOtherAuthTypes(t *testing.T) {
 		t.Fatalf("a password host should be accepted: %v", err)
 	}
 }
+
+func TestReorderHostsPersistsOrderAndRejectsInvalidOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workspace.json")
+	store, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		if err := store.saveHost(Host{
+			ID: id, Name: id, Address: "192.0.2.1", Port: 22,
+			Username: "root", AuthType: "password",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	orderedIDs := func() []string {
+		ids := []string{}
+		for _, host := range store.snapshot().Hosts {
+			ids = append(ids, host.ID)
+		}
+		return ids
+	}
+
+	if err := store.reorderHosts([]string{"c", "a", "b"}); err != nil {
+		t.Fatalf("reorder valid hosts: %v", err)
+	}
+	if got, want := orderedIDs(), []string{"c", "a", "b"}; !equalStrings(got, want) {
+		t.Fatalf("order = %v, want %v", got, want)
+	}
+	if err := store.reorderHosts([]string{"a", "a", "b"}); err == nil {
+		t.Fatal("duplicate IDs must be rejected")
+	}
+	if got, want := orderedIDs(), []string{"c", "a", "b"}; !equalStrings(got, want) {
+		t.Fatalf("invalid reorder changed order to %v, want %v", got, want)
+	}
+
+	reopened, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	persisted := []string{}
+	for _, host := range reopened.snapshot().Hosts {
+		persisted = append(persisted, host.ID)
+	}
+	if want := []string{"c", "a", "b"}; !equalStrings(persisted, want) {
+		t.Fatalf("persisted order = %v, want %v", persisted, want)
+	}
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
