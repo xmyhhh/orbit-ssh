@@ -15,6 +15,7 @@ playwright-report/
 frontend/package.json.md5
 output/
 dist/
+.agents/
 .env
 .env.*
 !.env.example
