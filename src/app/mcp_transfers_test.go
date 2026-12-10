@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path"
 	"path/filepath"
@@ -167,6 +169,36 @@ func TestMCPFileUploadAndDownload(t *testing.T) {
 		t.Fatalf("existing local file was overwritten without opt-in: %v", err)
 	}
 
+	// overwrite=true is explicit consent and replaces directly. The test
+	// app has no usable dialog frontend, so reaching a confirmation dialog
+	// here would fail instead of completing the transfer.
+	replacement := []byte("replacement\n")
+	if err = os.WriteFile(source, replacement, 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err = a.mcpUploadFile(context.Background(), "files", source, remotePath, true)
+	if err != nil {
+		t.Fatalf("overwrite upload: %v", err)
+	}
+	if result["overwritten"] != true {
+		t.Fatalf("overwrite upload result = %#v", result)
+	}
+	remoteFile, err = a.mcpReadFile("files", remotePath)
+	if err != nil || remoteFile["content"] != string(replacement) {
+		t.Fatalf("overwritten remote content = %#v, err=%v", remoteFile, err)
+	}
+	result, err = a.mcpDownloadFile(context.Background(), "files", remotePath, localPath, true)
+	if err != nil {
+		t.Fatalf("overwrite download: %v", err)
+	}
+	if result["overwritten"] != true {
+		t.Fatalf("overwrite download result = %#v", result)
+	}
+	downloaded, err = os.ReadFile(localPath)
+	if err != nil || string(downloaded) != string(replacement) {
+		t.Fatalf("overwritten local content = %q, err=%v", downloaded, err)
+	}
+
 	outside := filepath.Join(t.TempDir(), "outside.txt")
 	if err := os.WriteFile(outside, []byte("outside"), 0600); err != nil {
 		t.Fatal(err)
@@ -188,5 +220,54 @@ func TestMCPTransferToolsAreRegistered(t *testing.T) {
 		if !names[name] || !knownMCPTool(name) {
 			t.Fatalf("%s is not registered", name)
 		}
+	}
+	// Overwrite consent is the overwrite parameter itself; the advertised
+	// contract must not promise a confirmation dialog.
+	data, err := json.Marshal(mcpToolDefinitions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "需用户确认") || strings.Contains(string(data), "覆盖时需确认") {
+		t.Fatalf("transfer tools still advertise a confirmation dialog: %s", data)
+	}
+}
+
+// TestMCPFileTransferLargePayload exercises the pipelined SFTP paths
+// (concurrent writes on upload, concurrent reads on download) with a
+// payload that is neither tiny nor a multiple of the 32 KiB packet size.
+func TestMCPFileTransferLargePayload(t *testing.T) {
+	a, remote := transferTestApp(t)
+	exchange := t.TempDir()
+	configureMCPFileTransfer(t, a, exchange)
+
+	payload := make([]byte, 4*1024*1024+12345)
+	for i := range payload {
+		payload[i] = byte(i*31 + i>>8)
+	}
+	sha := sha256.Sum256(payload)
+	shaText := hex.EncodeToString(sha[:])
+	source := filepath.Join(exchange, "large.bin")
+	if err := os.WriteFile(source, payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	remotePath := path.Join(remote, "large.bin")
+	result, err := a.mcpUploadFile(context.Background(), "files", source, remotePath, false)
+	if err != nil {
+		t.Fatalf("large upload: %v", err)
+	}
+	if result["bytes"] != int64(len(payload)) || result["sha256"] != shaText {
+		t.Fatalf("large upload result = %#v", result)
+	}
+	localPath := filepath.Join(exchange, "large-download.bin")
+	result, err = a.mcpDownloadFile(context.Background(), "files", remotePath, localPath, false)
+	if err != nil {
+		t.Fatalf("large download: %v", err)
+	}
+	if result["bytes"] != int64(len(payload)) || result["sha256"] != shaText {
+		t.Fatalf("large download result = %#v", result)
+	}
+	downloaded, err := os.ReadFile(localPath)
+	if err != nil || !bytes.Equal(downloaded, payload) {
+		t.Fatalf("large roundtrip mismatch: len=%d err=%v", len(downloaded), err)
 	}
 }

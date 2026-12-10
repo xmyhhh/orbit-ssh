@@ -43,7 +43,9 @@ func (a *App) sftpClient(id string) (*sftp.Client, error) {
 		return nil, errors.New("连接已断开")
 	}
 	if s.files == nil {
-		s.files, err = sftp.NewClient(s.client)
+		// UseFstat makes WriteTo stat the open handle instead of the path,
+		// so a concurrent replace cannot make it read a different file.
+		s.files, err = sftp.NewClient(s.client, sftp.UseFstat(true))
 		if err != nil {
 			return nil, fmt.Errorf("服务器未能打开 SFTP：%w", err)
 		}
@@ -224,6 +226,7 @@ func writeRemoteText(c *sftp.Client, filename, text string) error {
 }
 
 type progressWriter struct {
+	ctx    context.Context
 	target io.Writer
 	done   int64
 	total  int64
@@ -232,6 +235,11 @@ type progressWriter struct {
 }
 
 func (p *progressWriter) Write(b []byte) (int, error) {
+	if p.ctx != nil {
+		if err := p.ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
 	n, e := p.target.Write(b)
 	p.done += int64(n)
 	if time.Since(p.last) > 150*time.Millisecond {
@@ -240,6 +248,36 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 	}
 	return n, e
 }
+
+// progressReader counts bytes handed to the SFTP writer. Wrapping the local
+// source (instead of wrapping the SFTP target in a progressWriter) keeps
+// io.Copy from falling back to synchronous one-packet-at-a-time writes:
+// uploadAtomic drives target.ReadFromWithConcurrency through this reader, so
+// packets pipeline instead of waiting for a round trip per 32 KiB chunk.
+type progressReader struct {
+	reader io.Reader
+	done   int64
+	total  int64
+	last   time.Time
+	notify func(int64, int64)
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, e := p.reader.Read(b)
+	if n > 0 {
+		p.done += int64(n)
+		if time.Since(p.last) > 150*time.Millisecond {
+			p.notify(p.done, p.total)
+			p.last = time.Now()
+		}
+	}
+	return n, e
+}
+
+// sftpTransferConcurrency bounds SFTP packets in flight per file transfer.
+// Pipelining hides per-packet latency (the synchronous path managed only
+// ~70 KiB/s to a nearby server); 32 packets is 1 MiB in flight.
+const sftpTransferConcurrency = 32
 
 func (a *App) UploadFile(id, dir string) (bool, error) {
 	c, err := a.sftpClient(id)
@@ -298,7 +336,11 @@ func uploadAtomic(ctx context.Context, c *sftp.Client, local, dest string, progr
 	}
 	defer c.Remove(temp)
 	_ = c.Chmod(temp, 0600)
-	_, err = io.Copy(&progressWriter{target: target, total: info.Size(), notify: progress}, &cancelReader{ctx: ctx, reader: source})
+	// ReadFromWithConcurrency pipelines packets; a plain io.Copy through a
+	// progressWriter would write one 32 KiB packet per round trip.
+	_, err = target.ReadFromWithConcurrency(&progressReader{
+		reader: &cancelReader{ctx: ctx, reader: source}, total: info.Size(), notify: progress,
+	}, sftpTransferConcurrency)
 	closeErr := target.Close()
 	if err != nil {
 		return err
@@ -363,7 +405,10 @@ func downloadAtomic(ctx context.Context, c *sftp.Client, remote, dest string, pr
 		return err
 	}
 	defer os.Remove(temp.Name())
-	_, err = io.Copy(&progressWriter{target: temp, total: info.Size(), notify: progress}, &cancelReader{ctx: ctx, reader: source})
+	// WriteTo pipelines concurrent reads; wrapping the source in a
+	// cancelReader would defeat it and serialize on one packet per round
+	// trip. Cancellation is checked in progressWriter instead.
+	_, err = source.WriteTo(&progressWriter{ctx: ctx, target: temp, total: info.Size(), notify: progress})
 	if err == nil {
 		err = temp.Sync()
 	}

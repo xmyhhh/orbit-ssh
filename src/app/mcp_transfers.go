@@ -78,13 +78,10 @@ func (a *App) mcpUploadFile(ctx context.Context, sessionID, localPath, remotePat
 			return nil, errors.New("远程目标目录不是文件夹")
 		}
 	}
+	// overwrite=true is the caller's explicit consent: replace directly
+	// instead of blocking the MCP request on a native confirmation dialog.
 	if exists && !overwrite {
 		return nil, errors.New("远程目标已存在；如需覆盖请输入 overwrite=true")
-	}
-	if exists {
-		if err := a.confirmMCPTransferOverwrite("覆盖远程文件？", remotePath+" 已存在，是否允许 AI 覆盖？"); err != nil {
-			return nil, err
-		}
 	}
 	if err := uploadAtomic(ctx, client, localPath, remotePath, func(int64, int64) {}); err != nil {
 		return nil, err
@@ -138,11 +135,6 @@ func (a *App) mcpDownloadFile(ctx context.Context, sessionID, remotePath, localP
 	if existing && !overwrite {
 		return nil, errors.New("本机目标已存在；如需覆盖请输入 overwrite=true")
 	}
-	if existing {
-		if err := a.confirmMCPTransferOverwrite("覆盖本机文件？", localPath+" 已存在，是否允许 AI 覆盖？"); err != nil {
-			return nil, err
-		}
-	}
 	if err := downloadAtomic(ctx, client, remotePath, localPath, func(int64, int64) {}); err != nil {
 		return nil, err
 	}
@@ -155,22 +147,6 @@ func (a *App) mcpDownloadFile(ctx context.Context, sessionID, remotePath, localP
 		"localPath": localPath, "bytes": remoteInfo.Size(), "sha256": digest,
 		"overwritten": existing,
 	}, nil
-}
-
-func (a *App) confirmMCPTransferOverwrite(title, message string) error {
-	if a.ctx == nil {
-		return errors.New("请先打开 Orbit SSH 应用界面")
-	}
-	// Make the confirmation visible when the window is hidden to the tray.
-	a.showFromTray()
-	confirmed, err := confirmAction(a.ctx, title, message, "覆盖")
-	if err != nil {
-		return err
-	}
-	if !confirmed {
-		return errors.New("用户拒绝了覆盖文件")
-	}
-	return nil
 }
 
 func mcpRemoteTransferPath(raw string) (string, error) {

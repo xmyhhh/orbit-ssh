@@ -52,7 +52,10 @@ func newMCPStdioHTTPClient() *http.Client {
 			Proxy:       nil,
 			DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		},
-		Timeout: 3 * time.Minute,
+		// One request covers a whole tool call, including a single-file
+		// transfer of up to 100 MB over a slow link. The previous 3-minute
+		// cap aborted those transfers (and this bridge) mid-flight.
+		Timeout: 15 * time.Minute,
 	}
 }
 
