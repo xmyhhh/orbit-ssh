@@ -59,6 +59,9 @@ func (a *App) mcpListDirectoryPage(sessionID, dir string, offset, limit int) (ma
 	if sessionID == "" {
 		return nil, errors.New("session_id 不能为空")
 	}
+	if err := a.mcpSessionAccess(sessionID); err != nil {
+		return nil, err
+	}
 	if offset < 0 {
 		offset = 0
 	}
@@ -180,6 +183,9 @@ func (a *App) mcpReadFile(sessionID, filename string) (map[string]any, error) {
 	if sessionID == "" || filename == "" {
 		return nil, errors.New("session_id 和 path 不能为空")
 	}
+	if err := a.mcpSessionAccess(sessionID); err != nil {
+		return nil, err
+	}
 	client, err := a.sftpClient(sessionID)
 	if err != nil {
 		return nil, err
@@ -229,6 +235,9 @@ func (a *App) mcpWriteFile(sessionID, filename, content string) (map[string]any,
 	if sessionID == "" || filename == "" {
 		return nil, errors.New("session_id 和 path 不能为空")
 	}
+	if err := a.mcpSessionAccess(sessionID); err != nil {
+		return nil, err
+	}
 	if !a.store.snapshot().Preferences.MCPAllowTerminalInput {
 		return nil, errors.New("写入文件需要同时启用“允许 AI 输入终端”，以免在未授权时修改服务器")
 	}
@@ -246,10 +255,16 @@ func (a *App) mcpMetrics(sessionID string) (Metrics, error) {
 	if sessionID == "" {
 		return Metrics{}, errors.New("session_id 不能为空")
 	}
+	if err := a.mcpSessionAccess(sessionID); err != nil {
+		return Metrics{}, err
+	}
 	return a.Monitor(sessionID)
 }
 
 func (a *App) mcpKillProcess(sessionID string, pid int, signal string) (map[string]any, error) {
+	if err := a.mcpSessionAccess(sessionID); err != nil {
+		return nil, err
+	}
 	if !a.store.snapshot().Preferences.MCPAllowTerminalInput {
 		return nil, errors.New("请先启用“允许 AI 输入终端”再结束进程")
 	}
@@ -443,6 +458,29 @@ func (a *App) invalidateMCPCommandsLocked() {
 		}
 		delete(mcpPendingCommands, id)
 		request.cancel(errors.New("MCP 终端输入授权已撤销"))
+	}
+}
+
+// cancelMCPCommandsForSessionsLocked cancels approvals that target the given
+// sessions. It requires a.store.mu (the same order used by queue registration
+// and decisions) and is used when a host turns AI access off: a dialog that was
+// already open must not execute afterwards.
+func (a *App) cancelMCPCommandsForSessionsLocked(sessionIDs []string, reason error) {
+	if len(sessionIDs) == 0 {
+		return
+	}
+	targets := make(map[string]bool, len(sessionIDs))
+	for _, id := range sessionIDs {
+		targets[id] = true
+	}
+	mcpCommandMu.Lock()
+	defer mcpCommandMu.Unlock()
+	for id, request := range mcpPendingCommands {
+		if request.app != a || !targets[request.sessionID] {
+			continue
+		}
+		delete(mcpPendingCommands, id)
+		request.cancel(reason)
 	}
 }
 

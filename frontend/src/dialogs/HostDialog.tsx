@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
+  Bot,
   Check,
   ChevronRight,
   FileKey2,
@@ -39,6 +40,7 @@ export function HostDialog({
   groups,
   hosts = [],
   onSave,
+  onAIDisabledChange,
   onClose,
 }: {
   host?: Host;
@@ -46,6 +48,7 @@ export function HostDialog({
   groups: string[];
   hosts?: Host[];
   onSave: (host: Host) => Promise<void>;
+  onAIDisabledChange?: (hostID: string, disabled: boolean) => Promise<void>;
   onClose: () => void;
 }) {
   const [form, setForm] = useState<Host>(
@@ -71,6 +74,7 @@ export function HostDialog({
   );
   const [trustNotice, setTrustNotice] = useState("");
   const [confirmingForget, setConfirmingForget] = useState(false);
+  const [aiToggleBusy, setAIToggleBusy] = useState(false);
   const [tab, setTab] = useState<"connection" | "tunneling">("connection");
   useEffect(() => {
     if (!host || isNew || !isDesktop()) return;
@@ -107,6 +111,22 @@ export function HostDialog({
     form.authType === "key" && isPublicKeyPath(form.keyPath)
       ? publicKeyWarning
       : "";
+  // A new host is saved first, so the AI switch has an ID to persist against.
+  const aiDisabled = Boolean(host && !isNew ? form.aiDisabled : undefined);
+  async function toggleAIDisabled() {
+    if (!host || isNew || !onAIDisabledChange) return;
+    setError("");
+    setAIToggleBusy(true);
+    try {
+      const disabled = !aiDisabled;
+      await onAIDisabledChange(host.id, disabled);
+      setForm((f) => ({ ...f, aiDisabled: disabled }));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setAIToggleBusy(false);
+    }
+  }
   const field = <K extends keyof Host>(key: K, value: Host[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
   async function save(e: FormEvent) {
@@ -518,6 +538,34 @@ export function HostDialog({
                     "此主机尚未信任服务器指纹，首次连接时会要求核对。"}
                 </p>
               )}
+            </div>
+          )}
+          {host && !isNew && onAIDisabledChange && (
+            <div className="field ai-access-field">
+              <span>
+                <Bot size={14} />
+                AI 访问
+              </span>
+              <div className="setting-row compact">
+                <div>
+                  <strong>允许 AI 操作这台服务器</strong>
+                  <p className="field-hint">
+                    关闭后，AI
+                    不能为这台主机创建会话，也不能读写其终端、文件、监控和历史。手动连接不受影响。
+                  </p>
+                </div>
+                <button
+                  className={`switch ${aiDisabled ? "" : "on"}`}
+                  type="button"
+                  role="switch"
+                  aria-label="允许 AI 操作这台服务器"
+                  aria-checked={!aiDisabled}
+                  disabled={saving || aiToggleBusy}
+                  onClick={() => void toggleAIDisabled()}
+                >
+                  <span />
+                </button>
+              </div>
             </div>
           )}
           <div className="color-field">

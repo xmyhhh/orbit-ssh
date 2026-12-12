@@ -178,6 +178,12 @@ export default function App() {
   const stateRef = useRef(workspace);
   stateRef.current = workspace;
   const activeSession = sessions.find((s) => s.id === active);
+  // A session holds the host copy from when it connected, so the AI switch is
+  // read from the workspace record to reflect a toggle made afterwards.
+  const activeHost = activeSession
+    ? workspace.hosts.find((host) => host.id === activeSession.host.id)
+    : undefined;
+  const activeAIBlocked = Boolean(activeHost?.aiDisabled);
 
   const sessionGroups = new Map<string, Session[]>();
   for (const session of sessions) {
@@ -635,6 +641,39 @@ export default function App() {
         : [...previous.hosts, host],
     });
     notify(exists ? "主机设置已更新" : "主机已添加");
+  }
+  async function setHostAIDisabled(hostID: string, disabled: boolean) {
+    if (isDesktop()) await backend().SetHostAIDisabled(hostID, disabled);
+    update({
+      ...stateRef.current,
+      hosts: stateRef.current.hosts.map((host) =>
+        host.id === hostID ? { ...host, aiDisabled: disabled } : host,
+      ),
+    });
+    // Live sessions keep a host snapshot from when they connected; refresh it
+    // so the toolbar reflects the new state without a reconnect.
+    setSessions((items) =>
+      items.map((session) =>
+        session.host.id === hostID
+          ? { ...session, host: { ...session.host, aiDisabled: disabled } }
+          : session,
+      ),
+    );
+    if (disabled)
+      setMcpUnrestricted((current) => {
+        const affected = sessionsRef.current.filter(
+          (session) => session.host.id === hostID,
+        );
+        if (!affected.some((session) => current[session.id])) return current;
+        const next = { ...current };
+        for (const session of affected) next[session.id] = false;
+        return next;
+      });
+    notify(
+      disabled
+        ? "已对这台服务器禁用 AI 访问：AI 无法连接或读写其控制台"
+        : "已允许 AI 操作这台服务器",
+    );
   }
   async function reorderHost(
     sourceId: string,
@@ -1171,6 +1210,11 @@ export default function App() {
                             favorite: !host.favorite,
                           }).catch((error) => notify(errorText(error)))
                         }
+                        onToggleAI={(host) =>
+                          void setHostAIDisabled(host.id, !host.aiDisabled).catch(
+                            (error) => notify(errorText(error)),
+                          )
+                        }
                         onReorder={reorderHost}
                         onShowAll={() => {
                           setQuery("");
@@ -1339,15 +1383,20 @@ export default function App() {
                       <button
                         className={`icon-button ${activeSession && mcpUnrestricted[activeSession.id] ? "selected" : ""}`}
                         title={
-                          activeSession && mcpUnrestricted[activeSession.id]
-                            ? "完全放行已开启：AI 在此终端执行命令不再需要确认"
-                            : "对当前终端完全放行（AI 执行命令免确认）"
+                          activeAIBlocked
+                            ? "AI 访问已对这台服务器禁用：AI 无法连接或读写此终端"
+                            : activeSession && mcpUnrestricted[activeSession.id]
+                              ? "完全放行已开启：AI 在此终端执行命令不再需要确认"
+                              : "对当前终端完全放行（AI 执行命令免确认）"
                         }
                         aria-label="MCP 完全放行"
                         aria-pressed={Boolean(
                           activeSession && mcpUnrestricted[activeSession.id],
                         )}
-                        disabled={activeSession?.status !== "connected"}
+                        disabled={
+                          activeSession?.status !== "connected" ||
+                          activeAIBlocked
+                        }
                         onClick={() =>
                           activeSession &&
                           void toggleSessionMCPUnrestricted(activeSession)
@@ -1611,6 +1660,7 @@ export default function App() {
           groups={groups}
           hosts={workspace.hosts}
           onSave={saveHost}
+          onAIDisabledChange={setHostAIDisabled}
           onClose={() => setHostEditor(null)}
         />
       )}

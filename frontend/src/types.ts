@@ -30,6 +30,8 @@ export interface Host {
   color: string;
   favorite: boolean;
   lastConnected: string;
+  /** AI/MCP may not open sessions for this host or read/write its console. */
+  aiDisabled?: boolean;
   portForwards?: PortForward[];
   x11?: X11Config;
 }
@@ -105,6 +107,8 @@ export interface Preferences {
   mcpAllowFileTransfer: boolean;
   mcpFileTransferDirectory: string;
   mcpPort: number;
+  /** Keep SSH off a local TUN adapter (Clash and similar tools). */
+  bypassTUN: boolean;
   shortcuts: WindowShortcuts;
 }
 export interface MCPStatus {
@@ -117,6 +121,13 @@ export interface MCPStatus {
   token: string;
   error: string;
   historyError: string;
+}
+export interface TUNBypassStatus {
+  supported: boolean;
+  enabled: boolean;
+  adapter: string;
+  address: string;
+  error: string;
 }
 export type MCPClient =
   "codex" | "claude" | "cursor" | "opencode" | "gemini" | "vscode";

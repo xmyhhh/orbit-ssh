@@ -100,6 +100,11 @@ func (a *App) authorizeMCPInput(ctx context.Context, id string) (mcpTerminalAuth
 	if auth.local == nil && auth.remote == nil {
 		return auth, errors.New("活动终端会话不存在")
 	}
+	if auth.remote != nil {
+		if err := a.mcpSessionAccess(id); err != nil {
+			return auth, err
+		}
+	}
 	return auth, nil
 }
 
@@ -124,6 +129,11 @@ func (a *App) writeMCPTerminal(ctx context.Context, id, data string, auth mcpTer
 		err := mcpInputPermission(a.store.state.Preferences)
 		if err == nil && auth.revision != a.store.mcpInputRevision {
 			err = errors.New("终端输入授权已撤销，请重新请求确认")
+		}
+		// The host switch can flip while this write waits for the terminal
+		// lock, so it is re-checked at the last moment as well.
+		if err == nil && auth.remote != nil && hostAIDisabledLocked(a.store.state.Hosts, auth.remote.host.ID) {
+			err = errors.New("已对该主机禁用 AI 访问，输入未发送")
 		}
 		a.store.mu.Unlock()
 		if err != nil {

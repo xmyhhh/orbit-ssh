@@ -4,6 +4,8 @@ package platform
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"time"
@@ -55,7 +57,61 @@ func SelectSaveFile(ctx context.Context, name string) (string, error) {
 	return runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{Title: "保存下载文件", DefaultFilename: name})
 }
 
-// DialSSH opens a connection to the given address.
+// DialSSH opens a connection to the given address. A loopback proxy or a
+// link-local target is dialed normally; everything else uses the OS route.
 func DialSSH(ctx context.Context, address string) (net.Conn, error) {
+	return dialUnbound(ctx, address)
+}
+
+func dialUnbound(ctx context.Context, address string) (net.Conn, error) {
 	return (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, "tcp", address)
+}
+
+// DialSSHPhysical opens a connection pinned to a physical adapter, so traffic
+// does not enter a TUN device installed by Clash or a similar proxy. Loopback
+// and link-local destinations keep the normal dialer: binding those to the
+// physical NIC would break a local proxy or a LAN-only address.
+func DialSSHPhysical(ctx context.Context, iface PhysicalInterface, address string) (net.Conn, error) {
+	if !bypassBindAddress(address) {
+		return dialUnbound(ctx, address)
+	}
+	return dialPhysical(ctx, iface, "tcp", address)
+}
+
+// ResolveHost looks up a hostname through the physical adapter's own DNS
+// servers. Clash and mihomo TUN install a fake-ip resolver that answers with
+// 198.18.x.x; such an address only routes back into the tunnel, so binding it
+// to the physical NIC cannot work. The adapter's upstream servers return the
+// real address instead.
+func ResolveHost(ctx context.Context, iface PhysicalInterface, host string) ([]string, error) {
+	if net.ParseIP(host) != nil {
+		return []string{host}, nil
+	}
+	servers := iface.DNSServers
+	if len(servers) == 0 {
+		return nil, errors.New("物理网卡没有可用的 DNS 服务器")
+	}
+	var lastErr error
+	for _, server := range servers {
+		server := net.JoinHostPort(server, "53")
+		resolver := &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				// The query must leave through the same adapter, otherwise it
+				// re-enters the tunnel and returns fake-ip again. The resolver
+				// asks for udp first and retries over tcp on truncation, so the
+				// requested network decides the socket type.
+				return dialPhysical(ctx, iface, network, server)
+			},
+		}
+		ips, err := resolver.LookupHost(ctx, host)
+		if err == nil && len(ips) > 0 {
+			return ips, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = errors.New("域名解析失败")
+	}
+	return nil, fmt.Errorf("经物理网卡解析 %s 失败：%w", host, lastErr)
 }

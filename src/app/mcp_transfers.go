@@ -42,6 +42,9 @@ func (a *App) mcpUploadFile(ctx context.Context, sessionID, localPath, remotePat
 	if sessionID == "" {
 		return nil, errors.New("session_id 不能为空")
 	}
+	if err := a.mcpSessionAccess(sessionID); err != nil {
+		return nil, err
+	}
 	root, err := a.mcpTransferRoot()
 	if err != nil {
 		return nil, err
@@ -100,6 +103,9 @@ func (a *App) mcpUploadFile(ctx context.Context, sessionID, localPath, remotePat
 func (a *App) mcpDownloadFile(ctx context.Context, sessionID, remotePath, localPath string, overwrite bool) (map[string]any, error) {
 	if sessionID == "" {
 		return nil, errors.New("session_id 不能为空")
+	}
+	if err := a.mcpSessionAccess(sessionID); err != nil {
+		return nil, err
 	}
 	root, err := a.mcpTransferRoot()
 	if err != nil {

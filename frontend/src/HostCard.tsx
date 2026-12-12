@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import {
   ArrowUpRight,
+  Bot,
   Copy,
   Ellipsis,
   GripVertical,
@@ -22,6 +23,7 @@ export default function HostCard({
   onEdit,
   onDelete,
   onFavorite,
+  onToggleAI,
   onNotify,
   reorderable = false,
   dragging = false,
@@ -39,6 +41,7 @@ export default function HostCard({
   onEdit: () => void;
   onDelete: () => void;
   onFavorite: () => void;
+  onToggleAI?: () => void;
   onNotify?: (message: string) => void;
   reorderable?: boolean;
   dragging?: boolean;
@@ -158,7 +161,16 @@ export default function HostCard({
           <button onClick={(e) => e.detail < 2 && onConnect()}>
             <h3>{host.name}</h3>
           </button>
-          {host.group && host.group !== "默认分组" && <span>{host.group}</span>}
+          {host.aiDisabled ? (
+            <span
+              className="ai-disabled-badge"
+              title="AI 已被禁止连接和读写这台服务器"
+            >
+              AI 已禁用
+            </span>
+          ) : (
+            host.group && host.group !== "默认分组" && <span>{host.group}</span>
+          )}
         </div>
         <button
           className={`icon-button favorite ${host.favorite ? "is-favorite" : ""}`}
@@ -198,6 +210,15 @@ export default function HostCard({
               >
                 <Copy size={14} />
                 复制 IP 地址
+              </button>
+              <button
+                onClick={() => {
+                  setMenuOpen(false);
+                  onToggleAI?.();
+                }}
+              >
+                <Bot size={14} />
+                {host.aiDisabled ? "允许 AI 操作" : "禁止 AI 操作"}
               </button>
               <button
                 onClick={() => {
@@ -251,6 +272,7 @@ export default function HostCard({
           onConnect={onConnect}
           onEdit={onEdit}
           onFavorite={onFavorite}
+          onToggleAI={onToggleAI}
           onCopy={copy}
           onDelete={onDelete}
           onClose={() => setContextMenu(null)}

@@ -3,6 +3,8 @@ export interface TerminalHistoryRecord {
   title: string;
   name?: string;
   subtitle: string;
+  /** Saved host this record belongs to; local shells leave it unset. */
+  hostId?: string;
   terminalNumber: number;
   createdAt: number;
   updatedAt: number;

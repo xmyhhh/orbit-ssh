@@ -718,6 +718,15 @@
 .trusted-fingerprint-field .text-button {
   align-self: flex-start;
 }
+.ai-access-field > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ai-access-field .setting-row {
+  padding: 11px 0 0;
+  border-top: 0;
+}
 .trust-confirm-actions {
   display: flex;
   align-items: center;

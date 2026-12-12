@@ -14,6 +14,7 @@ import type {
   MCPInstallResult,
   MCPStatus,
   Preferences,
+  TUNBypassStatus,
   WindowShortcuts,
 } from "../types";
 import { backend, errorText, isDesktop, writeClipboard } from "../bridge";
@@ -72,6 +73,7 @@ export function PreferencesDialog({
   const [installingMCP, setInstallingMCP] = useState(false);
   const [mcpInstall, setMcpInstall] = useState<MCPInstallResult | null>(null);
   const [choosingTransferDir, setChoosingTransferDir] = useState(false);
+  const [tunStatus, setTunStatus] = useState<TUNBypassStatus | null>(null);
   const mcpClientName = mcpClients.find(
     (client) => client.target === mcpClient,
   )!.name;
@@ -95,6 +97,30 @@ export function PreferencesDialog({
         .then(setDir)
         .catch(() => {});
   }, []);
+  useEffect(() => {
+    if (!isDesktop() || isAndroid()) return;
+    let active = true;
+    void backend()
+      .GetTUNBypassStatus()
+      .then((value) => {
+        if (active) setTunStatus(value);
+      })
+      .catch((e) => {
+        // Keep the row usable: an unreachable backend must not look like a
+        // permanently pending detection.
+        if (active)
+          setTunStatus({
+            supported: false,
+            enabled: preferences.bypassTUN,
+            adapter: "",
+            address: "",
+            error: errorText(e),
+          });
+      });
+    return () => {
+      active = false;
+    };
+  }, [preferences.bypassTUN]);
   useEffect(() => {
     if (!recordingShortcut) return;
     const shortcutName = recordingShortcut;
@@ -810,6 +836,53 @@ export function PreferencesDialog({
         )}
         {activeSection === "behavior" && (
           <section className="preferences-section">
+            <div className="settings-label">网络连接</div>
+            {isDesktop() && !isAndroid() && (
+              <div className="setting-row">
+                <div>
+                  <strong>绕过 TUN</strong>
+                  <p className="field-hint">
+                    本地开启 Clash、mihomo 等 TUN
+                    模式时，把 SSH 连接绑定到物理网卡，不进入虚拟网卡；跳板机、代理和端口转发同样生效。关闭时按系统路由连接。
+                  </p>
+                  <p className="field-hint" role="status">
+                    {tunStatus === null
+                      ? "正在检测物理网卡…"
+                      : !tunStatus.supported
+                        ? tunStatus.error ||
+                          "当前平台不支持绕过 TUN。"
+                        : `当前出口：${tunStatus.adapter}${tunStatus.address ? `（${tunStatus.address}）` : ""}${tunStatus.enabled ? "" : "（开启后生效）"}`}
+                  </p>
+                  {platform === "windows" && preferences.bypassTUN && (
+                    <p className="field-hint">
+                      Windows
+                      开启网络共享、移动热点或接口转发时，系统会忽略网卡绑定，连接仍可能进入
+                      TUN；可先关闭这些功能再试。
+                    </p>
+                  )}
+                </div>
+                <button
+                  className={`switch ${preferences.bypassTUN ? "on" : ""}`}
+                  role="switch"
+                  aria-label="绕过 TUN"
+                  aria-checked={preferences.bypassTUN}
+                  disabled={
+                    busy ||
+                    // A switch that cannot work must not be turned on, but an
+                    // already-enabled one must always stay switchable off
+                    // (for example after the adapter disappeared).
+                    (tunStatus !== null &&
+                      !tunStatus.supported &&
+                      !preferences.bypassTUN)
+                  }
+                  onClick={() =>
+                    void change({ bypassTUN: !preferences.bypassTUN })
+                  }
+                >
+                  <span />
+                </button>
+              </div>
+            )}
             <div className="settings-label">窗口与应用行为</div>
             {isDesktop() && !isAndroid() && (
               <div className="setting-row">

@@ -22,6 +22,9 @@ type TerminalHistoryRecord struct {
 	Title          string `json:"title"`
 	Name           string `json:"name,omitempty"`
 	Subtitle       string `json:"subtitle"`
+	// HostID links the record to its saved host so the per-host AI block can
+	// hide its output from AI history search.
+	HostID         string `json:"hostId,omitempty"`
 	TerminalNumber int    `json:"terminalNumber"`
 	CreatedAt      int64  `json:"createdAt"`
 	UpdatedAt      int64  `json:"updatedAt"`
@@ -149,6 +152,9 @@ func (a *App) AppendTerminalHistory(record TerminalHistoryRecord, outputDelta st
 			current.Name = record.Name
 		}
 		current.Subtitle = record.Subtitle
+		if record.HostID != "" {
+			current.HostID = record.HostID
+		}
 		current.TerminalNumber = record.TerminalNumber
 		current.CreatedAt = record.CreatedAt
 		current.UpdatedAt = record.UpdatedAt

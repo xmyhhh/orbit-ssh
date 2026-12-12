@@ -11,20 +11,24 @@ import (
 )
 
 type Host struct {
-	ID            string        `json:"id"`
-	Name          string        `json:"name"`
-	Address       string        `json:"address"`
-	Port          int           `json:"port"`
-	Username      string        `json:"username"`
-	Group         string        `json:"group"`
-	AuthType      string        `json:"authType"`
-	KeyPath       string        `json:"keyPath"`
-	JumpHostID    string        `json:"jumpHostId,omitempty"`
-	ProxyType     string        `json:"proxyType,omitempty"`
-	ProxyAddress  string        `json:"proxyAddress,omitempty"`
-	ProxyPort     int           `json:"proxyPort,omitempty"`
-	Color         string        `json:"color"`
-	Favorite      bool          `json:"favorite"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Address      string `json:"address"`
+	Port         int    `json:"port"`
+	Username     string `json:"username"`
+	Group        string `json:"group"`
+	AuthType     string `json:"authType"`
+	KeyPath      string `json:"keyPath"`
+	JumpHostID   string `json:"jumpHostId,omitempty"`
+	ProxyType    string `json:"proxyType,omitempty"`
+	ProxyAddress string `json:"proxyAddress,omitempty"`
+	ProxyPort    int    `json:"proxyPort,omitempty"`
+	Color        string `json:"color"`
+	Favorite     bool   `json:"favorite"`
+	// AIDisabled blocks every AI/MCP operation that targets this host: creating
+	// sessions, reading or writing its terminals, files, metrics and history.
+	// Manual use from the Orbit SSH UI is unaffected.
+	AIDisabled    bool          `json:"aiDisabled,omitempty"`
 	LastConnected string        `json:"lastConnected"`
 	PortForwards  []PortForward `json:"portForwards,omitempty"`
 	X11           X11Config     `json:"x11"`
@@ -48,25 +52,28 @@ type WindowShortcuts struct {
 }
 
 type Preferences struct {
-	Theme                  string          `json:"theme"`
-	HostLayout             string          `json:"hostLayout"`
-	FontSize               int             `json:"fontSize"`
-	LineHeight             float64         `json:"lineHeight"`
-	ConfirmClose           bool            `json:"confirmClose"`
-	CloseToTray            bool            `json:"closeToTray"`
-	LaunchAtLogin          bool            `json:"launchAtLogin"`
-	TerminalHistoryEnabled bool            `json:"terminalHistoryEnabled"`
-	TerminalHistoryLimit   int             `json:"terminalHistoryLimit"`
-	KeepAliveSeconds       int             `json:"keepAliveSeconds"`
-	MCPEnabled             bool            `json:"mcpEnabled"`
-	MCPAllowConnections    bool            `json:"mcpAllowConnections"`
-	MCPAllowTerminalInput  bool            `json:"mcpAllowTerminalInput"`
-	MCPAllowDirectCommands bool            `json:"mcpAllowDirectCommands"`
-	MCPAllowFileAccess     bool            `json:"mcpAllowFileAccess"`
-	MCPAllowFileTransfer   bool            `json:"mcpAllowFileTransfer"`
-	MCPFileTransferDir     string          `json:"mcpFileTransferDirectory,omitempty"`
-	MCPPort                int             `json:"mcpPort"`
-	Shortcuts              WindowShortcuts `json:"shortcuts"`
+	Theme                  string  `json:"theme"`
+	HostLayout             string  `json:"hostLayout"`
+	FontSize               int     `json:"fontSize"`
+	LineHeight             float64 `json:"lineHeight"`
+	ConfirmClose           bool    `json:"confirmClose"`
+	CloseToTray            bool    `json:"closeToTray"`
+	LaunchAtLogin          bool    `json:"launchAtLogin"`
+	TerminalHistoryEnabled bool    `json:"terminalHistoryEnabled"`
+	TerminalHistoryLimit   int     `json:"terminalHistoryLimit"`
+	KeepAliveSeconds       int     `json:"keepAliveSeconds"`
+	MCPEnabled             bool    `json:"mcpEnabled"`
+	MCPAllowConnections    bool    `json:"mcpAllowConnections"`
+	MCPAllowTerminalInput  bool    `json:"mcpAllowTerminalInput"`
+	MCPAllowDirectCommands bool    `json:"mcpAllowDirectCommands"`
+	MCPAllowFileAccess     bool    `json:"mcpAllowFileAccess"`
+	MCPAllowFileTransfer   bool    `json:"mcpAllowFileTransfer"`
+	MCPFileTransferDir     string  `json:"mcpFileTransferDirectory,omitempty"`
+	MCPPort                int     `json:"mcpPort"`
+	// BypassTUN keeps SSH off a local TUN adapter (Clash and similar tools) by
+	// binding the transport to the physical NIC.
+	BypassTUN bool            `json:"bypassTUN"`
+	Shortcuts WindowShortcuts `json:"shortcuts"`
 }
 
 type State struct {
@@ -287,6 +294,14 @@ func (s *Store) saveHost(h Host) error {
 	h.PortForwards = append([]PortForward(nil), h.PortForwards...)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// The AI block belongs to the user: an update that carries a stale Host
+	// copy (an older editor, an import, a favorite toggle) must never clear it.
+	for _, existing := range s.state.Hosts {
+		if existing.ID == h.ID {
+			h.AIDisabled = existing.AIDisabled
+			break
+		}
+	}
 	if err := validateJumpChain(s.state.Hosts, h); err != nil {
 		return err
 	}

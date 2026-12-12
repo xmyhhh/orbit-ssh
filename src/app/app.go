@@ -44,16 +44,20 @@ type App struct {
 	lifecycleDone    bool
 	// notifyDecided resolves a decision taken on a system notification
 	// banner; it stays nil on starts that never wired the notify package.
-	notifyDecided     func(requestID string, approved bool) error
-	mcpMu             sync.Mutex
-	mcpServer         *http.Server
-	mcpListener       net.Listener
-	mcpPort           int
-	mcpToken          string
-	mcpError          string
-	mcpConnections    map[string]*mcpConnectionRequest
-	mcpSessionMu      sync.Mutex
-	mcpUnrestricted   map[string]bool
+	notifyDecided   func(requestID string, approved bool) error
+	mcpMu           sync.Mutex
+	mcpServer       *http.Server
+	mcpListener     net.Listener
+	mcpPort         int
+	mcpToken        string
+	mcpError        string
+	mcpConnections  map[string]*mcpConnectionRequest
+	mcpSessionMu    sync.Mutex
+	mcpUnrestricted map[string]bool
+	// tunBypassMu guards the last bypass notice so a repeated failure does not
+	// spam the UI.
+	tunBypassMu       sync.Mutex
+	tunBypassNotice   string
 	historyMu         sync.RWMutex
 	historyDir        string
 	history           map[string]TerminalHistoryRecord
@@ -203,6 +207,9 @@ func (a *App) SavePreferences(p Preferences) error {
 	}
 	if p.KeepAliveSeconds < 0 || p.KeepAliveSeconds > 300 {
 		return errors.New("保活间隔范围为 0–300 秒")
+	}
+	if err := validateTUNBypass(p.BypassTUN); err != nil {
+		return err
 	}
 	normalizeWindowShortcuts(&p.Shortcuts)
 	a.store.mu.Lock()

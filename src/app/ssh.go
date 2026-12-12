@@ -299,9 +299,9 @@ func (a *App) openSSHClient(parent context.Context, host Host, credentials Crede
 		var raw net.Conn
 		if client == nil {
 			if hop.ProxyType != "" {
-				raw, err = dialSSHProxy(ctx, hop, address)
+				raw, err = a.dialSSHProxy(ctx, hop, address)
 			} else {
-				raw, err = platform.DialSSH(ctx, address)
+				raw, err = a.dialHost(ctx, address)
 			}
 		} else {
 			raw, err = client.DialContext(ctx, "tcp", address)

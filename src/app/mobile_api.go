@@ -16,8 +16,10 @@ func init() {
 	for _, name := range []string{
 		"GetPlatform", "GetWSLInfo", "LoadState", "SaveHost", "DeleteHost", "ReorderHosts",
 		"SavePreferences", "SelectKeyFile", "SelectXAuthorityFile", "DataDirectory",
+		"GetTUNBypassStatus",
 		"SaveKeyPassphrase", "ForgetKeyPassphrase", "HasSavedPassword", "SavePassword", "ForgetPassword",
 		"TrustedFingerprint", "ForgetHostKey",
+		"SetHostAIDisabled",
 		"Connect", "Disconnect", "WriteTerminal", "ResizeTerminal", "Monitor", "RenameSession",
 		"SyncTerminalHistory", "UpsertTerminalHistory", "AppendTerminalHistory", "DeleteTerminalHistory",
 		"ListDirectory", "ListLocalDirectory", "SelectLocalDirectory", "MakeLocalDirectory", "MakeDirectory",

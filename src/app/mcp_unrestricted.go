@@ -37,7 +37,8 @@ func (a *App) sessionMCPUnrestricted(id string) bool {
 
 // SetSessionMCPUnrestricted toggles the flag for an active terminal window
 // from the WebView toolbar. Only connected sessions can be released, so the
-// flag can never linger for a window that no longer reads MCP input.
+// flag can never linger for a window that no longer reads MCP input. A host
+// with AI access disabled can never be released.
 func (a *App) SetSessionMCPUnrestricted(id string, unrestricted bool) error {
 	if err := a.ready(); err != nil {
 		return err
@@ -53,6 +54,13 @@ func (a *App) SetSessionMCPUnrestricted(id string, unrestricted bool) error {
 	_, local := a.localSessions[id]
 	if !remote && !local {
 		return errors.New("活动终端会话不存在")
+	}
+	if unrestricted {
+		// Read the live record rather than the session copy: the switch may
+		// have been flipped after this terminal connected.
+		if session := a.sessions[id]; session != nil && hostAIDisabledLocked(a.store.state.Hosts, session.host.ID) {
+			return errors.New("已对该主机禁用 AI 访问，不能开启完全放行")
+		}
 	}
 	a.setSessionMCPUnrestrictedLocked(id, unrestricted)
 	return nil

@@ -35,22 +35,32 @@ func validateProxy(h Host) error {
 	return nil
 }
 
-type platformProxyDialer struct{}
-
-func (platformProxyDialer) Dial(_, address string) (net.Conn, error) {
-	return platform.DialSSH(context.Background(), address)
+// funcDialer adapts a plain dial function to the proxy.Dialer interface.
+type funcDialer struct {
+	dial func(context.Context, string) (net.Conn, error)
 }
-func (platformProxyDialer) DialContext(ctx context.Context, _, address string) (net.Conn, error) {
-	return platform.DialSSH(ctx, address)
+
+func (d funcDialer) Dial(_, address string) (net.Conn, error) {
+	return d.dial(context.Background(), address)
+}
+
+func (d funcDialer) DialContext(ctx context.Context, _, address string) (net.Conn, error) {
+	return d.dial(ctx, address)
 }
 
 func dialSSHProxy(ctx context.Context, host Host, target string) (net.Conn, error) {
+	return dialSSHProxyWith(ctx, host, target, platform.DialSSH)
+}
+
+// dialSSHProxyWith lets the caller decide how the proxy itself is reached, so
+// the bypass option also applies to the SOCKS5/HTTP handshake.
+func dialSSHProxyWith(ctx context.Context, host Host, target string, dial func(context.Context, string) (net.Conn, error)) (net.Conn, error) {
 	if err := validateProxy(host); err != nil {
 		return nil, err
 	}
 	proxyAddress := net.JoinHostPort(host.ProxyAddress, strconv.Itoa(host.ProxyPort))
 	if host.ProxyType == "socks5" {
-		dialer, err := proxy.SOCKS5("tcp", proxyAddress, nil, platformProxyDialer{})
+		dialer, err := proxy.SOCKS5("tcp", proxyAddress, nil, funcDialer{dial})
 		if err != nil {
 			return nil, fmt.Errorf("SOCKS5 代理配置失败：%w", err)
 		}
@@ -60,7 +70,7 @@ func dialSSHProxy(ctx context.Context, host Host, target string) (net.Conn, erro
 		}
 		return conn, nil
 	}
-	conn, err := platform.DialSSH(ctx, proxyAddress)
+	conn, err := dial(ctx, proxyAddress)
 	if err != nil {
 		return nil, fmt.Errorf("无法连接 HTTP 代理 %s：%w", proxyAddress, err)
 	}

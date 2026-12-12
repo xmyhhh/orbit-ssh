@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
+  Bot,
   Copy,
   Pencil,
   Star,
@@ -17,6 +18,7 @@ export default function HostContextMenu({
   onConnect,
   onEdit,
   onFavorite,
+  onToggleAI,
   onCopy,
   onDelete,
   onClose,
@@ -28,6 +30,7 @@ export default function HostContextMenu({
   onConnect: () => void;
   onEdit: () => void;
   onFavorite: () => void;
+  onToggleAI?: () => void;
   onCopy: (text: string, message: string) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -100,6 +103,12 @@ export default function HostContextMenu({
         <Star size={15} aria-hidden="true" />
         {host.favorite ? "取消收藏" : "收藏主机"}
       </button>
+      {onToggleAI && (
+        <button role="menuitem" onClick={() => run(onToggleAI)}>
+          <Bot size={15} aria-hidden="true" />
+          {host.aiDisabled ? "允许 AI 操作" : "禁止 AI 操作"}
+        </button>
+      )}
       <button
         role="menuitem"
         onClick={() => run(() => onCopy(host.address, `已复制 ${host.name} 的 IP 地址`))}

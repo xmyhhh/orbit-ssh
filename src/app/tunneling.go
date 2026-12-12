@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-
-	"orbitssh/src/platform"
 )
 
 type PortForward struct {
@@ -144,6 +142,10 @@ type forwardingRuntime struct {
 	streams   map[io.Closer]bool
 	notice    func(string)
 	lastError time.Time
+	// dialPhysical opens the outbound leg of a remote forward. It follows the
+	// bypass-TUN preference, so a remote listener still leaves the machine
+	// through the chosen adapter.
+	dialPhysical func(context.Context, string) (net.Conn, error)
 }
 
 func newForwardingRuntime(notice func(string)) *forwardingRuntime {
@@ -256,7 +258,7 @@ func (a *App) acquireForwarding(ctx context.Context, host Host, dial func(contex
 	group.refs++
 	a.forwardMu.Unlock()
 	if creator {
-		group.err = group.start(ctx, dial, a.forwardingNotice(host))
+		group.err = group.start(ctx, dial, a.forwardingNotice(host), a.dialHost)
 		close(group.ready)
 	}
 	select {
@@ -299,7 +301,7 @@ func (a *App) releaseForwarding(group *hostForwarding) {
 	}
 }
 
-func (g *hostForwarding) start(ctx context.Context, dial func(context.Context) (*ssh.Client, func(), error), notice func(string)) error {
+func (g *hostForwarding) start(ctx context.Context, dial func(context.Context) (*ssh.Client, func(), error), notice func(string), dialPhysical func(context.Context, string) (net.Conn, error)) error {
 	client, releaseTransport, err := dial(ctx)
 	if err != nil {
 		return fmt.Errorf("无法建立端口转发连接：%w", err)
@@ -307,6 +309,7 @@ func (g *hostForwarding) start(ctx context.Context, dial func(context.Context) (
 	g.client = client
 	g.releaseTransport = releaseTransport
 	g.runtime = newForwardingRuntime(notice)
+	g.runtime.dialPhysical = dialPhysical
 	// Cancelling the connection attempt must also release a Listen that is
 	// waiting for a server reply, including connections through a jump host.
 	stop := context.AfterFunc(ctx, func() { g.closeTransport() })
@@ -409,7 +412,7 @@ func (r *forwardingRuntime) serve(listener net.Listener, client *ssh.Client, rul
 			var outgoing net.Conn
 			var err error
 			if rule.Type == "remote" {
-				outgoing, err = platform.DialSSH(ctx, address)
+				outgoing, err = r.dialPhysical(ctx, address)
 			} else {
 				outgoing, err = client.DialContext(ctx, "tcp", address)
 			}

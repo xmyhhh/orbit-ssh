@@ -358,6 +358,16 @@
   color: var(--muted);
   margin-top: 2px;
 }
+.host-card-title > .ai-disabled-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-weight: 550;
+  width: fit-content;
+}
 .host-card .favorite {
   margin-left: auto;
   width: 24px;

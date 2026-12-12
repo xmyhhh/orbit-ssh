@@ -23,6 +23,7 @@ export default function HostsPage({
   onEdit,
   onDelete,
   onFavorite,
+  onToggleAI,
   onReorder,
   onShowAll,
   onImportSSHConfig,
@@ -45,6 +46,7 @@ export default function HostsPage({
   onEdit: (host: Host) => void;
   onDelete: (host: Host) => void;
   onFavorite: (host: Host) => void;
+  onToggleAI?: (host: Host) => void;
   onReorder?: (
     sourceId: string,
     targetId: string,
@@ -189,6 +191,7 @@ export default function HostsPage({
                 onEdit={() => onEdit(h)}
                 onDelete={() => onDelete(h)}
                 onFavorite={() => onFavorite(h)}
+                onToggleAI={onToggleAI ? () => onToggleAI(h) : undefined}
                 onNotify={onNotify}
                 reorderable={reorderable}
                 dragging={draggingId === h.id}

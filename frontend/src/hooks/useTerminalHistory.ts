@@ -9,7 +9,7 @@ import {
   type TerminalHistoryRecord,
 } from "../terminalHistory";
 import type { RefObject } from "react";
-import { sessionAddress, sessionTitle } from "../sessions";
+import { sessionAddress, sessionTitle, isLocalSession } from "../sessions";
 
 export function useTerminalHistory({
   loading,
@@ -112,6 +112,7 @@ export function useTerminalHistory({
         title: sessionTitle(session),
         name: session.name,
         subtitle: sessionAddress(session),
+        hostId: isLocalSession(session) ? undefined : session.host.id,
         terminalNumber: session.terminalNumber,
         createdAt: previous?.createdAt ?? now,
         updatedAt: now,
@@ -145,6 +146,7 @@ export function useTerminalHistory({
       title: sessionTitle(session),
       name: session.name,
       subtitle: sessionAddress(session),
+      hostId: isLocalSession(session) ? undefined : session.host.id,
       terminalNumber: session.terminalNumber,
       createdAt: current?.createdAt ?? now,
       updatedAt: current?.updatedAt ?? now,

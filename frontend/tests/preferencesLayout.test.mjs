@@ -33,7 +33,7 @@ test("switch tracks keep their width next to long setting hints", () => {
 test("every preferences switch shares the same track and role", () => {
   // Each switch is a <button role="switch"> with className={`switch ...`}.
   const buttons = dialog.split("className={`switch ").slice(1);
-  assert.ok(buttons.length >= 7, `unexpected switch count: ${buttons.length}`);
+  assert.ok(buttons.length >= 8, `unexpected switch count: ${buttons.length}`);
   for (const button of buttons) {
     const head = button.slice(0, button.indexOf(">"));
     assert.match(head, /role="switch"/);
@@ -42,4 +42,12 @@ test("every preferences switch shares the same track and role", () => {
   }
   // No switch may bypass the class that carries the fixed track size.
   assert.doesNotMatch(dialog, /className="switch"/);
+});
+
+test("bypass TUN is a behaviour-tab switch backed by the desktop API", () => {
+  assert.match(dialog, /aria-label="绕过 TUN"/);
+  assert.match(dialog, /bypassTUN/);
+  // The status line explains which adapter is used and when it cannot work.
+  assert.match(dialog, /GetTUNBypassStatus/);
+  assert.match(dialog, /当前出口/);
 });

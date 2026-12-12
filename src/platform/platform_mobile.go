@@ -117,6 +117,23 @@ func deleteMobileCredential(key string) error {
 // Android's resolver respects VPNs, private DNS and network changes. The pure-Go
 // resolver cannot obtain these settings from /etc/resolv.conf on Android.
 func DialSSH(ctx context.Context, address string) (net.Conn, error) {
+	return dialUnboundAndroid(ctx, address)
+}
+
+// DialSSHPhysical exists for API parity; Android has no per-adapter binding,
+// and the bypass option is hidden there.
+func DialSSHPhysical(ctx context.Context, _ PhysicalInterface, address string) (net.Conn, error) {
+	return dialUnboundAndroid(ctx, address)
+}
+
+// ResolveHost exists for API parity. Android's resolver already follows the
+// active network, and the bypass option never reaches this path because
+// platformSupportsTUNBypass is false.
+func ResolveHost(ctx context.Context, _ PhysicalInterface, host string) ([]string, error) {
+	return net.DefaultResolver.LookupHost(ctx, host)
+}
+
+func dialUnboundAndroid(ctx context.Context, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err

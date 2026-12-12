@@ -54,6 +54,20 @@ func (a *App) allowMCPConnections() error {
 	return nil
 }
 
+// mcpConnectHostAllowed re-checks the per-host AI block when a queued AI
+// connection is finally claimed by the UI. The switch may have been flipped
+// after the event was emitted but before the terminal started to dial.
+func (a *App) mcpConnectHostAllowed(hostID string) error {
+	host, err := a.store.host(hostID)
+	if err != nil {
+		return err
+	}
+	if host.AIDisabled {
+		return aiDisabledError(host)
+	}
+	return a.mcpHostChainBlocked(host)
+}
+
 func (a *App) createMCPHost(args mcpCreateHostArgs) (Host, error) {
 	if err := a.allowMCPConnections(); err != nil {
 		return Host{}, err
@@ -75,6 +89,11 @@ func (a *App) createMCPHost(args mcpCreateHostArgs) (Host, error) {
 		if host.KeyPath != "" {
 			host.AuthType = "key"
 		}
+	}
+	// A new record must not become a loophole around the block: creating a
+	// second entry for a disabled server is refused as well.
+	if a.aiAccessSnapshot().addresses[aiHostAddress(host.Address, host.Port)] {
+		return Host{}, errors.New("已对这台服务器禁用 AI 访问，不能创建 AI 连接；请在主机设置的“AI 访问”中重新启用")
 	}
 	if err := a.SaveHost(host); err != nil {
 		return Host{}, err
@@ -98,6 +117,12 @@ func (a *App) connectMCPHost(parent context.Context, args mcpConnectHostArgs) (s
 	}
 	host, err := a.store.host(args.HostID)
 	if err != nil {
+		return "", err
+	}
+	if host.AIDisabled {
+		return "", aiDisabledError(host)
+	}
+	if err = a.mcpHostChainBlocked(host); err != nil {
 		return "", err
 	}
 	if a.emit == nil {
@@ -168,6 +193,9 @@ func (a *App) ConnectMCPHost(id string, size TerminalSize) error {
 	request.started = true
 	a.mu.Unlock()
 	err := a.allowMCPConnections()
+	if err == nil {
+		err = a.mcpConnectHostAllowed(request.hostID)
+	}
 	if err == nil {
 		err = a.connectSSH(request.ctx, id, request.hostID, request.credentials, request.fingerprint, size)
 	}

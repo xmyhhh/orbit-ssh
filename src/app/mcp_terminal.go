@@ -64,6 +64,7 @@ var (
 )
 
 func (a *App) mcpSessions() []mcpSessionInfo {
+	blocked := a.aiAccessSnapshot()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	sessions := make([]mcpSessionInfo, 0, len(a.sessions)+len(a.localSessions))
@@ -74,6 +75,11 @@ func (a *App) mcpSessions() []mcpSessionInfo {
 	}
 	for id, session := range a.sessions {
 		host := session.host
+		// A disabled host is hidden from AI listings entirely: its name,
+		// address and session ID must not leak to the client.
+		if blocked.hosts[host.ID] {
+			continue
+		}
 		sessions = append(sessions, mcpSessionInfo{
 			ID: id, Kind: "ssh", Name: effectiveSessionName(session.customName, host.Name), DefaultName: host.Name,
 			Address: net.JoinHostPort(host.Address, strconv.Itoa(host.Port)), Username: host.Username, Status: "connected",
@@ -115,6 +121,9 @@ func (a *App) readMCPTerminalSnapshot(id string, maxChars int, ifDigest string) 
 	}
 	if maxChars > mcpTerminalMaxChars {
 		maxChars = mcpTerminalMaxChars
+	}
+	if err := a.mcpSessionAccess(id); err != nil {
+		return "", false, "", false, err
 	}
 	a.mu.Lock()
 	remote := a.sessions[id]
@@ -175,11 +184,17 @@ func (a *App) searchMCPTerminalHistory(query, sessionID string, limit int) ([]mc
 	if len(query) > 256 {
 		return nil, errors.New("query 最长为 256 字节")
 	}
+	blocked := a.aiAccessSnapshot()
 	needle := strings.ToLower(strings.TrimSpace(query))
 	records := a.terminalHistorySnapshot()
 	matches := make([]mcpHistoryMatch, 0, limit)
 	for _, record := range records {
 		if sessionID != "" && record.ID != sessionID {
+			continue
+		}
+		// History output can be searched by session ID or keyword, so records
+		// of a disabled host are omitted rather than merely refused.
+		if blocked.recordBlocked(record) {
 			continue
 		}
 		output := cleanTerminalOutput(record.Output)

@@ -18,6 +18,9 @@ func (a *App) mcpMetricsSummary(sessionID string, processLimit int) (map[string]
 	if sessionID == "" {
 		return nil, errors.New("session_id 不能为空")
 	}
+	if err := a.mcpSessionAccess(sessionID); err != nil {
+		return nil, err
+	}
 	metrics, err := a.Monitor(sessionID)
 	if err != nil {
 		return nil, err

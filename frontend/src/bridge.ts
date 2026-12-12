@@ -13,6 +13,7 @@ import type {
   MCPStatus,
   MCPClient,
   MCPInstallResult,
+  TUNBypassStatus,
   Preferences,
   TerminalSize,
   Workspace,
@@ -147,8 +148,10 @@ interface Backend {
   GenerateKeyPair(name: string): Promise<[string, string]>;
   DecideMCPCommand(id: string, approved: boolean): Promise<void>;
   ListMCPCommands(): Promise<MCPCommandRequest[]>;
+  SetHostAIDisabled(hostID: string, disabled: boolean): Promise<void>;
   DataDirectory(): Promise<string>;
   GetMCPStatus(): Promise<MCPStatus>;
+  GetTUNBypassStatus(): Promise<TUNBypassStatus>;
   InstallMCP(target: MCPClient): Promise<MCPInstallResult>;
   MCPConfigSnippet(target: MCPClient): Promise<string>;
   SyncTerminalHistory(records: TerminalHistoryRecord[]): Promise<void>;
@@ -222,6 +225,7 @@ export const defaults: Workspace = {
     mcpAllowFileTransfer: false,
     mcpFileTransferDirectory: "",
     mcpPort: 8765,
+    bypassTUN: false,
     shortcuts: defaultShortcuts,
   },
   knownHosts: {},
