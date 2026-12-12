@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"errors"
 	"net"
 	"strings"
 	"testing"
@@ -159,8 +160,11 @@ func TestPhysicalAdapterIsResolvableOrExplainsWhyNot(t *testing.T) {
 		}
 		return
 	}
-	// A test machine may only have virtual adapters; the message must still be
-	// actionable instead of empty.
+	// A test machine may only have virtual adapters; the failure must be one of
+	// the two actionable sentinels, never an empty message.
+	if !errors.Is(err, ErrNoPhysicalAdapter) && !errors.Is(err, ErrTUNBypassUnsupported) {
+		t.Fatalf("unexpected resolution error: %v", err)
+	}
 	if strings.TrimSpace(err.Error()) == "" {
 		t.Fatal("resolution failure carried no message")
 	}

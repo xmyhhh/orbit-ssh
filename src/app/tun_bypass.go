@@ -167,7 +167,10 @@ func validateTUNBypass(enabled bool) error {
 		return nil
 	}
 	if _, err := platform.PhysicalAdapter(); err != nil {
-		if errors.Is(err, platform.ErrTUNBypassUnsupported) {
+		// Both a platform without binding and a host with only virtual
+		// adapters are configuration problems the user cannot switch away, so
+		// they are reported as-is; anything else is wrapped for context.
+		if errors.Is(err, platform.ErrTUNBypassUnsupported) || errors.Is(err, platform.ErrNoPhysicalAdapter) {
 			return err
 		}
 		return errors.New("无法启用绕过 TUN：" + err.Error())

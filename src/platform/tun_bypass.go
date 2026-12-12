@@ -28,6 +28,11 @@ type PhysicalInterface struct {
 // ErrTUNBypassUnsupported reports a platform without interface binding.
 var ErrTUNBypassUnsupported = errors.New("当前平台不支持绕过 TUN")
 
+// ErrNoPhysicalAdapter reports a host whose adapters are all virtual. A CI
+// runner or a machine behind a full-tunnel VPN can look like this, so the
+// caller must be able to tell it apart from an unsupported platform.
+var ErrNoPhysicalAdapter = errors.New("没有找到可用的物理网卡（可能只存在 TUN 虚拟网卡）")
+
 const dialTimeout = 15 * time.Second
 
 // tunnelInterfaceMarkers match the names proxy/VPN tools give their virtual
@@ -150,7 +155,7 @@ func selectPhysicalAdapter(adapters []adapter) (PhysicalInterface, error) {
 	if selected, ok := usable(false); ok {
 		return selected, nil
 	}
-	return PhysicalInterface{}, errors.New("没有找到可用的物理网卡（可能只存在 TUN 虚拟网卡）")
+	return PhysicalInterface{}, ErrNoPhysicalAdapter
 }
 
 // firstIPv4 returns the first usable IPv4 address of an interface.

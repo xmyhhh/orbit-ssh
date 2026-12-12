@@ -36,9 +36,13 @@ func TestBypassTUNPreferencePersistsAndDefaultsOff(t *testing.T) {
 	p := a.store.snapshot().Preferences
 	p.BypassTUN = true
 	if err := a.SavePreferences(p); err != nil {
-		// A machine with only virtual adapters must reject the preference with
-		// an actionable message rather than save a switch that cannot work.
-		if errors.Is(err, platform.ErrTUNBypassUnsupported) {
+		// A CI runner has only virtual adapters, so enabling the option is
+		// rejected there. Both rejections are actionable and neither may save
+		// a switch that cannot work.
+		if errors.Is(err, platform.ErrTUNBypassUnsupported) || errors.Is(err, platform.ErrNoPhysicalAdapter) {
+			if a.store.snapshot().Preferences.BypassTUN {
+				t.Fatal("a rejected preference was still saved")
+			}
 			return
 		}
 		t.Fatalf("unexpected rejection: %v", err)
@@ -116,7 +120,7 @@ func TestBypassTUNValidationRejectsUnsupportedPlatforms(t *testing.T) {
 	if err == nil {
 		return // This host has a usable physical adapter.
 	}
-	if !errors.Is(err, platform.ErrTUNBypassUnsupported) {
+	if !errors.Is(err, platform.ErrTUNBypassUnsupported) && !errors.Is(err, platform.ErrNoPhysicalAdapter) {
 		t.Fatalf("unexpected error text: %v", err)
 	}
 }
