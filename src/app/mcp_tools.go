@@ -65,10 +65,10 @@ func mcpToolDefinitions() []map[string]any {
 			"jump_host_id": stringSchema("已保存的跳板机主机 id；省略时直连目标"),
 			"group":        stringSchema("主机分组；可省略"),
 		}, []string{"address", "username"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false}},
-		{"name": "connect_host", "description": "为已保存主机新建 SSH 终端并在窗口显示，返回 sessionId 后可读写该终端。需启用“允许 AI 创建连接”且应用保持运行。优先使用已保存凭据，可用仅本次的 password 或 passphrase。首次连接返回 HOST_KEY_UNKNOWN 时，核对指纹后传 accepted_fingerprint 重试；指纹变化始终拒绝。已被用户禁用 AI 访问的主机（包括其跳板机）会直接拒绝。", "inputSchema": objectSchema(map[string]any{
+		{"name": "connect_host", "description": "为已保存主机新建 SSH 终端并在窗口显示，返回 sessionId 后可读写该终端。需启用“允许 AI 创建连接”且应用保持运行。默认只使用本次传入的 password 或 passphrase，不会静默使用用户保存的密码；用户明确开启“允许 AI 使用已保存密码”后才可复用。启用加密保管库后，保管库锁定时会直接拒绝使用已保存凭据。首次连接返回 HOST_KEY_UNKNOWN 时，核对指纹后传 accepted_fingerprint 重试；指纹变化始终拒绝。已被用户禁用 AI 访问的主机（包括其跳板机）会直接拒绝。", "inputSchema": objectSchema(map[string]any{
 			"host_id": stringSchema("主机 id，来自 list_hosts 或 create_host"), "name": stringSchema("终端名称，最多 80 字符；省略时用主机名称"),
-			"password":   stringSchema("仅本次连接使用的登录密码；省略时用已保存密码"),
-			"passphrase": stringSchema("仅本次连接使用的私钥口令；省略时用已保存口令"), "accepted_fingerprint": stringSchema("已核对的首次连接 SHA256 指纹；已信任主机可省略"),
+			"password":   stringSchema("仅本次连接使用的登录密码；省略时默认拒绝使用已保存密码"),
+			"passphrase": stringSchema("仅本次连接使用的私钥口令；省略时默认不使用已保存口令"), "accepted_fingerprint": stringSchema("已核对的首次连接 SHA256 指纹；已信任主机可省略"),
 		}, []string{"host_id"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false}},
 		{"name": "list_sessions", "description": "列出当前 SSH、本地 Shell 和 WSL 终端会话及名称。unrestricted=true 表示该窗口完全放行、MCP 输入不再确认；无特殊需求时优先使用这类会话。已禁用 AI 访问的主机的会话不会列出。", "inputSchema": objectSchema(nil, nil), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
 		{"name": "rename_session", "description": "重命名活动终端，同步到标签、分屏标题和终端历史。名称最多 80 字符，留空恢复默认名称。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "name": stringSchema("新名称，最多 80 字符；留空恢复默认")}, []string{"session_id", "name"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true}},

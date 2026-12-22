@@ -35,7 +35,13 @@ func TestMonitorLiveHost(t *testing.T) {
 		t.Fatal("test host is not configured")
 	}
 	if host.AuthType == "password" {
-		password, err := savedPassword(host)
+		vaultPath := filepath.Join(dir, "OrbitSSH", "credential-vault.json")
+		if _, err := os.Stat(vaultPath); err == nil {
+			t.Skip("credential vault is enabled; unlock it in the app and run this test manually if needed")
+		}
+		a := NewApp()
+		a.store = stored
+		password, err := a.savedPassword(host)
 		if err != nil {
 			t.Fatal(err)
 		}

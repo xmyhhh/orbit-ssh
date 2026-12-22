@@ -553,6 +553,12 @@ export function HostDialog({
                     关闭后，AI
                     不能为这台主机创建会话，也不能读写其终端、文件、监控和历史。手动连接不受影响。
                   </p>
+                  {host.authType === "password" && !aiDisabled && (
+                    <p className="field-hint">
+                      这台主机使用密码登录。即使保存了密码，也建议关闭 AI
+                      访问或改用密钥/Agent，避免 AI 以你的账号登录。
+                    </p>
+                  )}
                 </div>
                 <button
                   className={`switch ${aiDisabled ? "" : "on"}`}

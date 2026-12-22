@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -68,6 +69,27 @@ type App struct {
 	historyLoadError  string
 	historyStoreError string
 	historyPersistMu  sync.Mutex
+	// credentialAuditMu guards the saved-credential use log. It is kept
+	// separate from the terminal history so a failed audit write never blocks
+	// a connection.
+	credentialAuditMu    sync.Mutex
+	credentialAuditPath  string
+	credentialAudit      []CredentialAuditEntry
+	credentialAuditError string
+	// vaultMu guards the optional master-password vault. When configured, the
+	// derived key and decrypted entries live only in memory while unlocked.
+	vaultMu          sync.Mutex
+	vaultPath        string
+	vaultKey         []byte
+	vaultSalt        []byte
+	vaultKDFTime     uint32
+	vaultKDFMemory   uint32
+	vaultKDFThreads  uint8
+	vaultData        map[string]string
+	vaultConfigured  bool
+	vaultLastUsed    time.Time
+	vaultTimer       *time.Timer
+	vaultIdleTimeout time.Duration
 }
 
 func NewApp() *App {
@@ -77,6 +99,7 @@ func NewApp() *App {
 		mcpConnections:  map[string]*mcpConnectionRequest{},
 		mcpUnrestricted: map[string]bool{},
 		history:         map[string]TerminalHistoryRecord{}, historyChanges: map[string]terminalHistoryChange{}, historyDeleted: map[string]bool{},
+		vaultIdleTimeout: defaultVaultIdle,
 	}
 }
 
@@ -96,6 +119,14 @@ func (a *App) startup(ctx context.Context) {
 	a.historyDir = filepath.Join(dataDir, "terminal-history")
 	if err := a.loadTerminalHistory(); err != nil {
 		a.historyLoadError = err.Error()
+	}
+	a.credentialAuditPath = filepath.Join(dataDir, "credential-audit.json")
+	if err := a.loadCredentialAudit(); err != nil {
+		a.credentialAuditError = err.Error()
+	}
+	a.vaultPath = filepath.Join(dataDir, "credential-vault.json")
+	if _, err := os.Stat(a.vaultPath); err == nil {
+		a.vaultConfigured = true
 	}
 	var tokenErr error
 	a.mcpToken, tokenErr = mcp.LoadOrCreateToken(filepath.Join(dataDir, "mcp-token"))
@@ -194,6 +225,9 @@ func (a *App) SavePreferences(p Preferences) error {
 	}
 	if !p.MCPEnabled || !p.MCPAllowTerminalInput {
 		p.MCPAllowDirectCommands = false
+	}
+	if !p.MCPEnabled || !p.MCPAllowConnections {
+		p.MCPAllowSavedPasswords = false
 	}
 	p.MCPFileTransferDir = strings.TrimSpace(p.MCPFileTransferDir)
 	if p.MCPFileTransferDir != "" && !filepath.IsAbs(p.MCPFileTransferDir) {
@@ -431,7 +465,7 @@ func waitForCleanup(budget time.Duration, cleanup func()) bool {
 func (a *App) shutdownResources() {
 	// Flush local history and stop services independently of slow remote closes.
 	var workers sync.WaitGroup
-	for _, cleanup := range []func(){a.flushTerminalHistory, a.stopMCP, a.stopTray} {
+	for _, cleanup := range []func(){a.flushTerminalHistory, a.stopMCP, a.stopTray, a.lockVault} {
 		workers.Add(1)
 		go func(fn func()) { defer workers.Done(); fn() }(cleanup)
 	}

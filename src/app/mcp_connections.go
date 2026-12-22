@@ -125,6 +125,20 @@ func (a *App) connectMCPHost(parent context.Context, args mcpConnectHostArgs) (s
 	if err = a.mcpHostChainBlocked(host); err != nil {
 		return "", err
 	}
+	// Saved credentials are a user convenience, not an AI permission. Refuse
+	// the request before the UI mounts a terminal unless the user explicitly
+	// allowed AI to reuse saved passwords.
+	allowSavedPassword := a.store.snapshot().Preferences.MCPAllowSavedPasswords
+	if !allowSavedPassword && host.AuthType == "password" && args.Password == "" {
+		saved, err := a.savedPassword(host)
+		if err != nil {
+			return "", err
+		}
+		if saved != "" {
+			a.recordCredentialAudit(Credentials{ViaMCP: true}, host, "password_blocked")
+			return "", savedPasswordBlockedError(host, false)
+		}
+	}
 	if a.emit == nil {
 		return "", errors.New("请先打开 Orbit SSH 应用界面")
 	}
@@ -135,7 +149,10 @@ func (a *App) connectMCPHost(parent context.Context, args mcpConnectHostArgs) (s
 	id := "mcp-" + rand.Text()
 	request := &mcpConnectionRequest{
 		ctx: ctx, cancel: cancel, hostID: host.ID, name: name,
-		credentials: Credentials{Password: args.Password, Passphrase: args.Passphrase},
+		credentials: Credentials{
+			Password: args.Password, Passphrase: args.Passphrase,
+			DisallowSavedPassword: !allowSavedPassword, ViaMCP: true,
+		},
 		fingerprint: args.AcceptedFingerprint, done: make(chan error, 1),
 	}
 	a.mu.Lock()
@@ -197,6 +214,9 @@ func (a *App) ConnectMCPHost(id string, size TerminalSize) error {
 		err = a.mcpConnectHostAllowed(request.hostID)
 	}
 	if err == nil {
+		// Re-check the saved-password permission when the UI finally claims the
+		// request: the user may have revoked it after the event was emitted.
+		request.credentials.DisallowSavedPassword = !a.store.snapshot().Preferences.MCPAllowSavedPasswords
 		err = a.connectSSH(request.ctx, id, request.hostID, request.credentials, request.fingerprint, size)
 	}
 	if err == nil && request.name != "" {

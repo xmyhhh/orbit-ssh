@@ -37,7 +37,8 @@ export function ConnectDialog({
     jumpPassword: "",
     jumpPassphrase: "",
     rememberKey: true,
-    rememberPassword: true,
+    // Undefined means "neither save nor clear": a new password is only stored
+    // after the user opts in, and an existing saved password is left untouched.
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -289,7 +290,7 @@ export function ConnectDialog({
               <label className="key-remember">
                 <input
                   type="checkbox"
-                  checked={credentials.rememberPassword ?? true}
+                  checked={credentials.rememberPassword ?? false}
                   disabled={busy || checkingPassword}
                   onChange={(e) =>
                     setCredentials((c) => ({
@@ -298,8 +299,12 @@ export function ConnectDialog({
                     }))
                   }
                 />
-                记住密码（本机加密）
+                记住密码（默认关闭）
               </label>
+              <p className="field-hint">
+                保存后，任何以当前系统用户运行的程序（包括 AI
+                代理）都可能读取此密码。优先使用密钥或 Agent 登录。
+              </p>
               {hasSavedPassword && (
                 <button
                   type="button"

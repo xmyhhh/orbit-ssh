@@ -1,6 +1,7 @@
 import "./android";
 import type {
   Credentials,
+  CredentialAudit,
   Directory,
   LocalDirectory,
   LocalShellInfo,
@@ -16,6 +17,9 @@ import type {
   TUNBypassStatus,
   Preferences,
   TerminalSize,
+  VaultCleanupResult,
+  VaultSetupResult,
+  VaultStatus,
   Workspace,
   WSLInfo,
   SSHConfigEntry,
@@ -77,6 +81,17 @@ interface Backend {
   HasSavedPassword(hostID: string): Promise<boolean>;
   SavePassword(hostID: string, password: string): Promise<void>;
   ForgetPassword(hostID: string): Promise<void>;
+  GetCredentialAudit(): Promise<CredentialAudit>;
+  ClearCredentialAudit(): Promise<void>;
+  GetVaultStatus(): Promise<VaultStatus>;
+  SetupVault(password: string): Promise<VaultSetupResult>;
+  UnlockVault(password: string): Promise<void>;
+  LockVault(): Promise<void>;
+  ChangeVaultPassword(
+    oldPassword: string,
+    newPassword: string,
+  ): Promise<void>;
+  CleanupLegacyCredentials(): Promise<VaultCleanupResult>;
   TrustedFingerprint(hostID: string): Promise<string>;
   ForgetHostKey(hostID: string): Promise<void>;
   Monitor(id: string): Promise<Metrics>;
@@ -219,6 +234,7 @@ export const defaults: Workspace = {
     keepAliveSeconds: 30,
     mcpEnabled: false,
     mcpAllowConnections: false,
+    mcpAllowSavedPasswords: false,
     mcpAllowTerminalInput: false,
     mcpAllowDirectCommands: false,
     mcpAllowFileAccess: false,
@@ -271,6 +287,10 @@ export function savePreview(state: Workspace) {
 }
 export function errorText(error: unknown): string {
   const text = String(error);
+  if (text.includes("VAULT_LOCKED"))
+    return "凭据保管库已锁定，请在偏好设置 → 安全中解锁。";
+  if (text.includes("VAULT_BAD_PASSWORD"))
+    return "主密码错误，或保管库文件已损坏。";
   if (text.includes("unable to authenticate"))
     return "认证失败，请检查用户名、密码或私钥。";
   if (text.includes("actively refused"))

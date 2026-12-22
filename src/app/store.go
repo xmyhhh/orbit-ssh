@@ -64,6 +64,7 @@ type Preferences struct {
 	KeepAliveSeconds       int     `json:"keepAliveSeconds"`
 	MCPEnabled             bool    `json:"mcpEnabled"`
 	MCPAllowConnections    bool    `json:"mcpAllowConnections"`
+	MCPAllowSavedPasswords bool    `json:"mcpAllowSavedPasswords"`
 	MCPAllowTerminalInput  bool    `json:"mcpAllowTerminalInput"`
 	MCPAllowDirectCommands bool    `json:"mcpAllowDirectCommands"`
 	MCPAllowFileAccess     bool    `json:"mcpAllowFileAccess"`
@@ -155,6 +156,9 @@ func openStore(path string) (*Store, error) {
 	}
 	if !s.state.Preferences.MCPEnabled || !s.state.Preferences.MCPAllowTerminalInput {
 		s.state.Preferences.MCPAllowDirectCommands = false
+	}
+	if !s.state.Preferences.MCPEnabled || !s.state.Preferences.MCPAllowConnections {
+		s.state.Preferences.MCPAllowSavedPasswords = false
 	}
 	s.state.Preferences.MCPFileTransferDir = strings.TrimSpace(s.state.Preferences.MCPFileTransferDir)
 	if s.state.Preferences.MCPFileTransferDir != "" && !filepath.IsAbs(s.state.Preferences.MCPFileTransferDir) {

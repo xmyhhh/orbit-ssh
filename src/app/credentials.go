@@ -17,8 +17,8 @@ type passwordCredential struct {
 	Password string `json:"password"`
 }
 
-func savedPassword(host Host) (string, error) {
-	value, err := platform.GetLoginPassword(host.ID)
+func (a *App) savedPassword(host Host) (string, error) {
+	value, err := a.getLoginPassword(host.ID)
 	if errors.Is(err, platform.ErrCredentialNotFound) {
 		return "", nil
 	}
@@ -35,6 +35,17 @@ func savedPassword(host Host) (string, error) {
 	return saved.Password, nil
 }
 
+// savedPasswordBlockedError explains why an AI connection was refused instead
+// of falling back to the OS credential store. The saved password itself is
+// never included.
+func savedPasswordBlockedError(host Host, jump bool) error {
+	target := "这台主机"
+	if jump {
+		target = "跳板机 " + host.Name
+	}
+	return fmt.Errorf("SAVED_PASSWORD_BLOCKED|%s 保存了登录密码，但 AI 连接默认不能使用已保存密码；请在 connect_host 中传入仅本次使用的 password，或改用密钥/Agent 登录。可在偏好设置的“AI 连接”中允许 AI 使用已保存密码", target)
+}
+
 // Expose only presence to the WebView; saved passwords stay in the Go backend.
 func (a *App) HasSavedPassword(hostID string) (bool, error) {
 	if err := a.ready(); err != nil {
@@ -47,7 +58,7 @@ func (a *App) HasSavedPassword(hostID string) (bool, error) {
 	if host.AuthType != "password" {
 		return false, nil
 	}
-	password, err := savedPassword(host)
+	password, err := a.savedPassword(host)
 	return password != "", err
 }
 
@@ -69,8 +80,8 @@ func (a *App) SavePassword(hostID, password string) error {
 	if err != nil {
 		return err
 	}
-	if err = platform.SetLoginPassword(hostID, string(value)); err != nil {
-		return fmt.Errorf("系统凭据库保存失败：%w", err)
+	if err = a.setLoginPassword(hostID, string(value)); err != nil {
+		return fmt.Errorf("保存密码失败：%w", err)
 	}
 	return nil
 }
@@ -79,7 +90,7 @@ func (a *App) ForgetPassword(hostID string) error {
 	if err := a.ready(); err != nil {
 		return err
 	}
-	err := platform.DeleteLoginPassword(hostID)
+	err := a.deleteLoginPassword(hostID)
 	if errors.Is(err, platform.ErrCredentialNotFound) {
 		return nil
 	}
@@ -104,8 +115,8 @@ func (a *App) SaveKeyPassphrase(hostID, passphrase string) error {
 	if passphrase == "" {
 		return nil
 	}
-	if err = platform.SetKeyPassphrase(hostID, passphrase); err != nil {
-		return fmt.Errorf("系统凭据库保存失败：%w", err)
+	if err = a.setKeyPassphrase(hostID, passphrase); err != nil {
+		return fmt.Errorf("保存私钥口令失败：%w", err)
 	}
 	return nil
 }
@@ -114,7 +125,7 @@ func (a *App) ForgetKeyPassphrase(hostID string) error {
 	if err := a.ready(); err != nil {
 		return err
 	}
-	err := platform.DeleteKeyPassphrase(hostID)
+	err := a.deleteKeyPassphrase(hostID)
 	if errors.Is(err, platform.ErrCredentialNotFound) {
 		return nil
 	}

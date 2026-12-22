@@ -24,6 +24,18 @@ type Credentials struct {
 	Passphrase   string `json:"passphrase"`
 	JumpPassword string `json:"jumpPassword"`
 	JumpPass     string `json:"jumpPassphrase"`
+	// DisallowSavedPassword keeps the backend from falling back to the OS
+	// credential store. It is set for AI/MCP connections so an agent cannot
+	// silently authenticate with a password the user saved for themselves.
+	// The WebView cannot set it (json:"-").
+	DisallowSavedPassword bool `json:"-"`
+	// ViaMCP marks an AI-initiated connection for the credential audit log.
+	ViaMCP bool `json:"-"`
+	// SessionID is filled by connectSSH so the audit entry can point back to
+	// the terminal that used the saved credential.
+	SessionID string `json:"-"`
+	// audit deduplicates one connection attempt across forwarding dials.
+	audit *credentialAuditTracker
 }
 
 type remoteSession struct {
@@ -159,9 +171,14 @@ func (a *App) authMethods(host Host, credentials Credentials, jump bool) ([]ssh.
 		err = parseErr
 		var encrypted *ssh.PassphraseMissingError
 		if errors.As(parseErr, &encrypted) {
-			if passphrase == "" {
-				if saved, e := platform.GetKeyPassphrase(host.ID); e == nil {
+			if passphrase == "" && !credentials.DisallowSavedPassword {
+				saved, e := a.getKeyPassphrase(host.ID)
+				if e != nil && !errors.Is(e, platform.ErrCredentialNotFound) {
+					return nil, noop, e
+				}
+				if saved != "" {
 					passphrase = saved
+					a.recordCredentialAudit(credentials, host, "key_passphrase")
 				}
 			}
 			if passphrase != "" {
@@ -185,7 +202,20 @@ func (a *App) authMethods(host Host, credentials Credentials, jump bool) ([]ssh.
 			password = credentials.JumpPassword
 		}
 		if password == "" {
-			saved, err := savedPassword(host)
+			if credentials.DisallowSavedPassword {
+				// Never authenticate with a saved password. Only check whether
+				// one exists so the error can explain why the login was refused.
+				saved, err := a.savedPassword(host)
+				if err != nil {
+					return nil, noop, err
+				}
+				if saved != "" {
+					a.recordCredentialAudit(credentials, host, "password_blocked")
+					return nil, noop, savedPasswordBlockedError(host, jump)
+				}
+				return nil, noop, errors.New("PASSWORD_REQUIRED|请输入登录密码")
+			}
+			saved, err := a.savedPassword(host)
 			if err != nil {
 				return nil, noop, err
 			}
@@ -193,6 +223,7 @@ func (a *App) authMethods(host Host, credentials Credentials, jump bool) ([]ssh.
 			if password == "" {
 				return nil, noop, errors.New("PASSWORD_REQUIRED|请输入登录密码")
 			}
+			a.recordCredentialAudit(credentials, host, "password")
 		}
 		return []ssh.AuthMethod{ssh.Password(password), ssh.KeyboardInteractive(keyboardInteractive(password))}, noop, nil
 	}
@@ -356,6 +387,8 @@ func (a *App) connectSSH(parent context.Context, id, hostID string, credentials 
 	if err != nil {
 		return err
 	}
+	credentials.SessionID = id
+	credentials.audit = newCredentialAuditTracker()
 	if err = validateTunneling(host.PortForwards, host.X11); err != nil {
 		return err
 	}

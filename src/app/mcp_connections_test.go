@@ -200,7 +200,15 @@ func TestMCPCreateConnectAndShareTerminal(t *testing.T) {
 	if err := a.SavePassword(created.Host.ID, "session-only-secret"); err != nil {
 		t.Fatal(err)
 	}
-	// A saved host can open another independent terminal using its saved password.
+	// AI must not silently reuse a password the user saved for themselves.
+	result = mcpTestHTTPCall(t, a, "connect_host", map[string]any{"host_id": created.Host.ID})
+	if !result.IsError || !strings.Contains(result.Content[0].Text, "SAVED_PASSWORD_BLOCKED") || len(a.mcpSessions()) != 1 {
+		t.Fatalf("AI connection reused a saved password without permission: %+v", result)
+	}
+	a.store.mu.Lock()
+	a.store.state.Preferences.MCPAllowSavedPasswords = true
+	a.store.mu.Unlock()
+	// Once the user explicitly allows it, a saved host can open another terminal.
 	result = mcpTestHTTPCall(t, a, "connect_host", map[string]any{"host_id": created.Host.ID})
 	if result.IsError || len(a.mcpSessions()) != 2 {
 		t.Fatalf("saved host did not open a second terminal: %+v", result)

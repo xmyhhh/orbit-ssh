@@ -29,6 +29,43 @@ func TestOpenStoreDisablesDirectCommandsWithoutBasePermissions(t *testing.T) {
 	}
 }
 
+func TestOpenStoreDisablesSavedPasswordReuseWithoutConnections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workspace.json")
+	state := defaultState()
+	state.Preferences.MCPEnabled = true
+	state.Preferences.MCPAllowConnections = false
+	state.Preferences.MCPAllowSavedPasswords = true
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.state.Preferences.MCPAllowSavedPasswords {
+		t.Fatal("saved-password reuse must be disabled when AI connections are off")
+	}
+}
+
+func TestSavePreferencesDisablesSavedPasswordReuseWithoutConnections(t *testing.T) {
+	a := testApp(t, "127.0.0.1:22")
+	preferences := a.store.snapshot().Preferences
+	preferences.MCPEnabled = true
+	preferences.MCPAllowConnections = false
+	preferences.MCPAllowSavedPasswords = true
+	if err := a.SavePreferences(preferences); err != nil {
+		t.Fatal(err)
+	}
+	if a.store.snapshot().Preferences.MCPAllowSavedPasswords {
+		t.Fatal("saved-password reuse must be disabled when AI connections are off")
+	}
+}
+
 func TestDefaultPreferencesDisableLaunchAtLogin(t *testing.T) {
 	if defaultState().Preferences.LaunchAtLogin {
 		t.Fatal("launch at login must default to disabled")

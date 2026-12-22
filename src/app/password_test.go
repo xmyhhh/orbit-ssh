@@ -14,8 +14,10 @@ func mockPasswordVault(t *testing.T) map[string]string {
 	t.Helper()
 	vault := map[string]string{}
 	oldGet, oldSet, oldDelete := platform.GetLoginPassword, platform.SetLoginPassword, platform.DeleteLoginPassword
+	oldGetKey, oldSetKey, oldDeleteKey := platform.GetKeyPassphrase, platform.SetKeyPassphrase, platform.DeleteKeyPassphrase
 	t.Cleanup(func() {
 		platform.GetLoginPassword, platform.SetLoginPassword, platform.DeleteLoginPassword = oldGet, oldSet, oldDelete
+		platform.GetKeyPassphrase, platform.SetKeyPassphrase, platform.DeleteKeyPassphrase = oldGetKey, oldSetKey, oldDeleteKey
 	})
 	platform.GetLoginPassword = func(id string) (string, error) {
 		value, ok := vault[id]
@@ -30,6 +32,22 @@ func mockPasswordVault(t *testing.T) map[string]string {
 			return platform.ErrCredentialNotFound
 		}
 		delete(vault, id)
+		return nil
+	}
+	platform.GetKeyPassphrase = func(id string) (string, error) {
+		value, ok := vault["key:"+id]
+		if !ok {
+			return "", platform.ErrCredentialNotFound
+		}
+		return value, nil
+	}
+	platform.SetKeyPassphrase = func(id, value string) error { vault["key:"+id] = value; return nil }
+	platform.DeleteKeyPassphrase = func(id string) error {
+		key := "key:" + id
+		if _, ok := vault[key]; !ok {
+			return platform.ErrCredentialNotFound
+		}
+		delete(vault, key)
 		return nil
 	}
 	return vault

@@ -47,7 +47,7 @@ func buildMCPMetricsSummary(metrics Metrics, processLimit int) map[string]any {
 			"memoryPercent":  process.MemoryPercent,
 			"memoryBytes":    process.Memory,
 			"elapsedSeconds": process.Elapsed,
-			"command":        process.Command,
+			"command":        redactSecrets(process.Command),
 		})
 	}
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 
@@ -18,6 +18,7 @@ export function Modal({
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const headingID = useId();
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
@@ -29,6 +30,11 @@ export function Modal({
       )?.focus(),
     );
     function key(event: KeyboardEvent) {
+      // A stacked dialog owns Escape and focus while it is open; otherwise the
+      // dialog behind it would close or steal focus from the topmost one.
+      const dialogs = document.querySelectorAll('[role="dialog"]');
+      if (dialogs.length > 1 && dialogs[dialogs.length - 1] !== ref.current)
+        return;
       if (event.key === "Escape") {
         // Let an open dropdown dismiss itself before the dialog closes.
         if (document.body.dataset.selectOpen) return;
@@ -78,12 +84,12 @@ export function Modal({
         className={`modal ${wide ? "wide" : ""} ${className}`}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-heading"
+        aria-labelledby={headingID}
       >
         <div className="modal-heading">
           <div>
             {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-            <h2 id="modal-heading">{title}</h2>
+            <h2 id={headingID}>{title}</h2>
           </div>
           <button
             className="icon-button"

@@ -101,6 +101,7 @@ export interface Preferences {
   keepAliveSeconds: number;
   mcpEnabled: boolean;
   mcpAllowConnections: boolean;
+  mcpAllowSavedPasswords: boolean;
   mcpAllowTerminalInput: boolean;
   mcpAllowDirectCommands: boolean;
   mcpAllowFileAccess: boolean;
@@ -110,6 +111,33 @@ export interface Preferences {
   /** Keep SSH off a local TUN adapter (Clash and similar tools). */
   bypassTUN: boolean;
   shortcuts: WindowShortcuts;
+}
+export interface VaultStatus {
+  configured: boolean;
+  unlocked: boolean;
+  autoLockMinutes: number;
+}
+export interface VaultSetupResult {
+  migrated: number;
+  warning: string;
+}
+export interface VaultCleanupResult {
+  removed: number;
+  warning: string;
+}
+export interface CredentialAuditEntry {
+  time: number;
+  hostId: string;
+  hostName: string;
+  username: string;
+  address: string;
+  kind: "password" | "key_passphrase" | "password_blocked";
+  source: "manual" | "ai";
+  sessionId?: string;
+}
+export interface CredentialAudit {
+  entries: CredentialAuditEntry[];
+  error: string;
 }
 export interface MCPStatus {
   enabled: boolean;

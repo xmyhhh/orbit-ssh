@@ -1182,3 +1182,105 @@
 .toast p {
   font-size: 11px;
 }
+
+.credential-audit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.vault-dialog-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 4px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.vault-dialog-heading svg {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+.credential-audit-actions .button {
+  min-height: 31px;
+}
+.credential-audit-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.credential-audit-list > li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.credential-audit-list > li > div {
+  flex: 1;
+  min-width: 0;
+}
+.credential-audit-list strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.credential-audit-list code {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.credential-audit-kind {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.credential-audit-kind.password_blocked {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.credential-audit-source {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 10px;
+}
+.credential-audit-source.ai {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.credential-audit-time {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .credential-audit-list > li {
+    flex-wrap: wrap;
+  }
+  .credential-audit-list > li > div {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .credential-audit-time {
+    margin-left: auto;
+  }
+}

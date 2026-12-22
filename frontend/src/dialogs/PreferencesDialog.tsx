@@ -10,14 +10,23 @@ import {
   Sun,
 } from "lucide-react";
 import type {
+  CredentialAudit,
+  CredentialAuditEntry,
   MCPClient,
   MCPInstallResult,
   MCPStatus,
   Preferences,
   TUNBypassStatus,
+  VaultStatus,
   WindowShortcuts,
 } from "../types";
-import { backend, errorText, isDesktop, writeClipboard } from "../bridge";
+import {
+  backend,
+  errorText,
+  isDesktop,
+  listen,
+  writeClipboard,
+} from "../bridge";
 import {
   captureShortcut,
   defaultShortcuts,
@@ -29,15 +38,33 @@ import { Modal } from "./Modal";
 import { isAndroid } from "../android";
 import { appVersion } from "../appInfo";
 import { Select } from "../ui/Select";
+import { VaultDialog, type VaultDialogMode } from "./VaultDialog";
 
 const preferenceSections = [
   { id: "appearance", label: "外观" },
   { id: "terminal", label: "终端" },
   { id: "shortcuts", label: "快捷键" },
   { id: "integrations", label: "集成" },
+  { id: "security", label: "安全" },
   { id: "behavior", label: "行为" },
 ] as const;
 type PreferenceSection = (typeof preferenceSections)[number]["id"];
+function credentialAuditKindLabel(kind: CredentialAuditEntry["kind"]) {
+  switch (kind) {
+    case "password":
+      return "已保存密码";
+    case "key_passphrase":
+      return "已保存私钥口令";
+    case "password_blocked":
+      return "AI 尝试使用密码（已拒绝）";
+    default:
+      return kind;
+  }
+}
+function credentialAuditTime(time: number) {
+  const value = new Date(time);
+  return Number.isNaN(value.getTime()) ? "" : value.toLocaleString();
+}
 const mcpClients: { target: MCPClient; name: string }[] = [
   { target: "codex", name: "Codex" },
   { target: "claude", name: "Claude Code" },
@@ -68,6 +95,15 @@ export function PreferencesDialog({
     useState<PreferenceSection>("appearance");
   const [mcpPortDraft, setMcpPortDraft] = useState(String(preferences.mcpPort));
   const [mcpStatus, setMcpStatus] = useState<MCPStatus | null>(null);
+  const [audit, setAudit] = useState<CredentialAudit>({
+    entries: [],
+    error: "",
+  });
+  const [auditBusy, setAuditBusy] = useState(false);
+  const [vault, setVault] = useState<VaultStatus | null>(null);
+  const [vaultDialog, setVaultDialog] = useState<VaultDialogMode | null>(null);
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultNotice, setVaultNotice] = useState("");
   const [mcpClient, setMcpClient] = useState<MCPClient>("codex");
   const [mcpCopied, setMcpCopied] = useState<MCPClient | "">("");
   const [installingMCP, setInstallingMCP] = useState(false);
@@ -194,6 +230,80 @@ export function PreferencesDialog({
       .then(setMcpStatus)
       .catch(() => {});
   }, [supportsMCP, preferences.mcpEnabled, preferences.mcpPort]);
+  useEffect(() => {
+    if (!supportsMCP || activeSection !== "security") return;
+    void loadAudit();
+    void loadVault();
+  }, [activeSection, supportsMCP]);
+  useEffect(() => {
+    if (!supportsMCP) return;
+    return listen("vault:locked", () => {
+      setVault((current) =>
+        current ? { ...current, unlocked: false } : current,
+      );
+      setVaultNotice("凭据保管库已自动锁定。");
+    });
+  }, [supportsMCP]);
+  async function loadVault() {
+    try {
+      setVault(await backend().GetVaultStatus());
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  async function lockVault() {
+    setVaultBusy(true);
+    try {
+      await backend().LockVault();
+      setVault(await backend().GetVaultStatus());
+      setVaultNotice("凭据保管库已锁定。");
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setVaultBusy(false);
+    }
+  }
+  async function cleanupLegacyCredentials() {
+    setVaultBusy(true);
+    try {
+      const result = await backend().CleanupLegacyCredentials();
+      setVaultNotice(
+        result.warning || `已清理 ${result.removed} 条系统凭据库残留。`,
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setVaultBusy(false);
+    }
+  }
+  function vaultDone(notice?: string) {
+    setVaultNotice(notice ?? "");
+    void loadVault();
+    void loadAudit();
+  }
+  async function loadAudit() {
+    setAuditBusy(true);
+    try {
+      const value = await backend().GetCredentialAudit();
+      setAudit({ entries: value.entries ?? [], error: value.error ?? "" });
+    } catch (e) {
+      setAudit({ entries: [], error: errorText(e) });
+    } finally {
+      setAuditBusy(false);
+    }
+  }
+  async function clearAudit() {
+    setAuditBusy(true);
+    try {
+      await backend().ClearCredentialAudit();
+      const value = await backend().GetCredentialAudit();
+      setAudit({ entries: value.entries ?? [], error: value.error ?? "" });
+    } catch (e) {
+      setAudit((current) => ({ ...current, error: errorText(e) }));
+    } finally {
+      setAuditBusy(false);
+    }
+  }
   async function change(p: Partial<Preferences>) {
     setBusy(true);
     setError("");
@@ -234,10 +344,17 @@ export function PreferencesDialog({
     }
   }
   const availableSections = preferenceSections.filter(
-    (section) => section.id !== "integrations" || supportsMCP,
+    (section) =>
+      (section.id !== "integrations" && section.id !== "security") ||
+      supportsMCP,
   );
   return (
-    <Modal title="偏好设置" onClose={onClose} className="preferences-dialog">
+    <>
+    <Modal
+      title="偏好设置"
+      onClose={vaultDialog ? () => {} : onClose}
+      className="preferences-dialog"
+    >
       <div className="preferences-tabs" role="tablist" aria-label="设置分类">
         {availableSections.map((section, index) => (
           <button
@@ -468,6 +585,7 @@ export function PreferencesDialog({
                       ? {
                           mcpEnabled: false,
                           mcpAllowConnections: false,
+                          mcpAllowSavedPasswords: false,
                           mcpAllowTerminalInput: false,
                           mcpAllowDirectCommands: false,
                           mcpAllowFileAccess: false,
@@ -536,6 +654,34 @@ export function PreferencesDialog({
                     onClick={() =>
                       void change({
                         mcpAllowConnections: !preferences.mcpAllowConnections,
+                        ...(preferences.mcpAllowConnections
+                          ? { mcpAllowSavedPasswords: false }
+                          : {}),
+                      })
+                    }
+                  >
+                    <span />
+                  </button>
+                </div>
+                <div className="setting-row">
+                  <div>
+                    <strong>允许 AI 使用已保存密码</strong>
+                    <p className="field-hint">
+                      默认关闭：AI
+                      连接密码主机时必须传入仅本次使用的密码，不能静默复用你保存的密码。已保存密码仍可能被同一系统用户下的程序读取，建议改用密钥或
+                      Agent。
+                    </p>
+                  </div>
+                  <button
+                    className={`switch ${preferences.mcpAllowSavedPasswords ? "on" : ""}`}
+                    role="switch"
+                    aria-label="允许 AI 使用已保存密码"
+                    aria-checked={preferences.mcpAllowSavedPasswords}
+                    disabled={busy || !preferences.mcpAllowConnections}
+                    onClick={() =>
+                      void change({
+                        mcpAllowSavedPasswords:
+                          !preferences.mcpAllowSavedPasswords,
                       })
                     }
                   >
@@ -834,6 +980,132 @@ export function PreferencesDialog({
             </div>
           </section>
         )}
+        {activeSection === "security" && supportsMCP && (
+          <section className="preferences-section">
+            <div className="settings-label">加密保管库</div>
+            <div className="setting-row">
+              <div>
+                <strong>
+                  {!vault
+                    ? "正在读取保管库状态…"
+                    : !vault.configured
+                      ? "未启用"
+                      : vault.unlocked
+                        ? "已启用，当前已解锁"
+                        : "已启用，当前已锁定"}
+                </strong>
+                <p className="field-hint">
+                  启用后，密码和私钥口令使用 Argon2id 派生的密钥加密保存在本机，主密码不落盘；闲置{" "}
+                  {vault?.autoLockMinutes || 15} 分钟后自动锁定。保管库只保护静态文件，不阻止同一系统用户读取已解锁的内存。
+                </p>
+                {vaultNotice && <p className="field-hint">{vaultNotice}</p>}
+              </div>
+              <div className="credential-audit-actions">
+                {!vault?.configured ? (
+                  <button
+                    className="button secondary"
+                    type="button"
+                    disabled={!vault}
+                    onClick={() => setVaultDialog("setup")}
+                  >
+                    启用
+                  </button>
+                ) : vault.unlocked ? (
+                  <>
+                    <button
+                      className="button secondary"
+                      type="button"
+                      disabled={vaultBusy}
+                      onClick={() => void lockVault()}
+                    >
+                      立即锁定
+                    </button>
+                    <button
+                      className="button secondary"
+                      type="button"
+                      disabled={vaultBusy}
+                      onClick={() => void cleanupLegacyCredentials()}
+                    >
+                      清理系统凭据库
+                    </button>
+                    <button
+                      className="button secondary"
+                      type="button"
+                      disabled={vaultBusy}
+                      onClick={() => setVaultDialog("change")}
+                    >
+                      修改主密码
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="button secondary"
+                    type="button"
+                    disabled={vaultBusy}
+                    onClick={() => setVaultDialog("unlock")}
+                  >
+                    解锁
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="settings-label">已保存凭据使用记录</div>
+            <div className="setting-row">
+              <div>
+                <strong>最多保留 200 条</strong>
+                <p className="field-hint">
+                  每次使用已保存密码或私钥口令登录时，记录主机、来源和时间；AI
+                  被拒绝使用已保存密码时也会记录。记录仅保存在本机，用于发现 AI
+                  或脚本复用你的凭据，它不是隔离边界。
+                </p>
+                {audit.error && <p className="form-error">{audit.error}</p>}
+              </div>
+              <div className="credential-audit-actions">
+                <button
+                  className="button secondary"
+                  type="button"
+                  disabled={auditBusy}
+                  onClick={() => void loadAudit()}
+                >
+                  {auditBusy ? "读取中…" : "刷新"}
+                </button>
+                <button
+                  className="button secondary"
+                  type="button"
+                  disabled={auditBusy || audit.entries.length === 0}
+                  onClick={() => void clearAudit()}
+                >
+                  清除记录
+                </button>
+              </div>
+            </div>
+            {audit.entries.length === 0 ? (
+              <p className="field-hint">暂无记录。</p>
+            ) : (
+              <ul className="credential-audit-list">
+                {audit.entries.map((entry, index) => (
+                  <li key={`${entry.time}-${entry.hostId}-${index}`}>
+                    <span className={`credential-audit-kind ${entry.kind}`}>
+                      {credentialAuditKindLabel(entry.kind)}
+                    </span>
+                    <div>
+                      <strong>{entry.hostName || entry.hostId}</strong>
+                      <code>
+                        {entry.username}@{entry.address}
+                      </code>
+                    </div>
+                    <span className={`credential-audit-source ${entry.source}`}>
+                      {entry.source === "ai" ? "AI" : "手动"}
+                    </span>
+                    <span className="credential-audit-time">
+                      {credentialAuditTime(entry.time)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
         {activeSection === "behavior" && (
           <section className="preferences-section">
             <div className="settings-label">网络连接</div>
@@ -970,5 +1242,13 @@ export function PreferencesDialog({
         </button>
       </div>
     </Modal>
+    {vaultDialog && (
+      <VaultDialog
+        mode={vaultDialog}
+        onClose={() => setVaultDialog(null)}
+        onDone={vaultDone}
+      />
+    )}
+    </>
   );
 }

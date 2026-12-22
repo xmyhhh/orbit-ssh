@@ -139,7 +139,7 @@ func (a *App) readMCPTerminalSnapshot(id string, maxChars int, ifDigest string) 
 	} else {
 		return "", false, "", false, errors.New("活动终端会话不存在")
 	}
-	text := cleanTerminalOutput(string(output))
+	text := redactSecrets(cleanTerminalOutput(string(output)))
 	digest := mcpTerminalDigest(text)
 	runes := []rune(text)
 	truncated := len(runes) > maxChars
@@ -228,7 +228,7 @@ func (a *App) searchMCPTerminalHistory(query, sessionID string, limit int) ([]mc
 		if blocked.recordBlocked(record) {
 			continue
 		}
-		output := cleanTerminalOutput(record.Output)
+		output := redactSecrets(cleanTerminalOutput(record.Output))
 		searchable := strings.ToLower(record.Title + "\n" + record.Name + "\n" + record.Subtitle + "\n" + output)
 		index := strings.Index(searchable, needle)
 		if needle != "" && index < 0 {
