@@ -90,7 +90,11 @@ func mcpToolDefinitions() []map[string]any {
 			"process_limit": integerSchemaDefault(fmt.Sprintf("返回的进程数；默认 %d，最多 %d", mcpMetricsDefaultProcessLimit, mcpMetricsMaxProcessLimit), mcpMetricsMaxProcessLimit, mcpMetricsDefaultProcessLimit),
 		}, []string{"session_id"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
 		{"name": "kill_process", "description": "向远程进程发送 TERM、KILL、HUP 等信号。需启用“允许 AI 输入终端”。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "pid": integerSchema("目标进程 ID", 4194304), "signal": map[string]any{"type": "string", "enum": []string{"TERM", "KILL", "HUP", "INT", "QUIT", "STOP", "CONT", "USR1", "USR2"}, "description": "信号；默认 TERM"}}, []string{"session_id", "pid"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
-		{"name": "run_command", "description": "提议一条命令，在 Orbit SSH 界面确认后发送到终端；完全放行的窗口直接发送。需启用“允许 AI 输入终端”。可选 reason 用一句话说明执行原因，显示在审批弹窗中；结果用 read_terminal 查看。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "command": stringSchema("要执行的命令，不含结尾换行"), "reason": mcpReasonSchema()}, []string{"session_id", "command"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
+		{"name": "run_command", "description": "提议一条命令，在 Orbit SSH 界面确认后发送到终端；完全放行的窗口直接发送。需启用“允许 AI 输入终端”。可选 reason 用一句话说明执行原因，显示在审批弹窗中。传 wait_ms 可在发送后等待指定毫秒并直接返回终端输出，省去一次 read_terminal；不传或为 0 时只返回发送状态，结果用 read_terminal 查看。", "inputSchema": objectSchema(map[string]any{
+			"session_id": stringSchema("Orbit SSH 会话 ID"), "command": stringSchema("要执行的命令，不含结尾换行"), "reason": mcpReasonSchema(),
+			"wait_ms":   map[string]any{"type": "integer", "description": fmt.Sprintf("可选：发送后等待多少毫秒再返回终端输出；0 表示不等待。最多 %d。终端没有命令结束信号，长时间无输出的命令可能只返回部分结果，可继续用 read_terminal 轮询。", mcpCommandWaitMaxMS), "minimum": 0, "maximum": mcpCommandWaitMaxMS, "default": 0},
+			"max_chars": integerSchemaDefault(fmt.Sprintf("wait_ms > 0 时返回的字符数；默认 %d，最多 %d", mcpTerminalDefaultChars, mcpTerminalMaxChars), mcpTerminalMaxChars, mcpTerminalDefaultChars),
+		}, []string{"session_id", "command"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
 	}
 }
 
@@ -345,11 +349,15 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 			SessionID string `json:"session_id"`
 			Command   string `json:"command"`
 			Reason    string `json:"reason"`
+			WaitMS    int    `json:"wait_ms"`
+			MaxChars  int    `json:"max_chars"`
 		}
 		if err = decodeMCPArguments(arguments, &args); err == nil {
 			var reason string
 			if reason, err = normalizeMCPReason(args.Reason); err == nil {
-				if len(args.Command) == 0 || len(args.Command) > mcpCommandMaxBytes {
+				if args.WaitMS < 0 {
+					err = errors.New("wait_ms 不能为负数")
+				} else if len(args.Command) == 0 || len(args.Command) > mcpCommandMaxBytes {
 					err = errors.New("命令长度应为 1–4096 字节")
 				} else if !a.store.snapshot().Preferences.MCPAllowTerminalInput {
 					err = errors.New("请先在偏好设置中启用“允许 AI 输入终端”")
@@ -358,7 +366,23 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 					// The trailing newline is added here, while the approval
 					// payload shows the plain command.
 					message, err = a.requestMCPCommand(ctx, args.SessionID, args.Command+"\n", reason)
-					value = map[string]any{"approved": err == nil, "message": message, "sessionId": args.SessionID}
+					if err == nil {
+						result := map[string]any{"approved": true, "message": message, "sessionId": args.SessionID}
+						// An explicit wait lets a short command and its output
+						// share one tool call instead of a second read_terminal.
+						if args.WaitMS > 0 {
+							var extra map[string]any
+							var read bool
+							extra, read = a.waitMCPTerminalOutput(ctx, args.SessionID, args.WaitMS, args.MaxChars)
+							for key, item := range extra {
+								result[key] = item
+							}
+							if read {
+								result["message"] = mcpCommandRead
+							}
+						}
+						value = result
+					}
 				}
 			}
 		}

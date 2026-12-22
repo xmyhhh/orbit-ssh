@@ -114,6 +114,10 @@ const (
 	mcpInputMaxBytes   = 16 * 1024
 	mcpApprovalTimeout = 2 * time.Minute
 	mcpCommandSent     = "命令已发送到终端，结果请用 read_terminal 查看"
+	mcpCommandRead     = "命令已发送，已读取终端输出"
+	// run_command can wait for the output of a short command in the same call.
+	// The cap keeps one tool call from blocking for an unbounded time.
+	mcpCommandWaitMaxMS = 10000
 	// The optional explanation shown in the approval dialog stays short: 35
 	// characters for CJK text, or 35 words for other text.
 	mcpReasonMaxChars = 35

@@ -258,6 +258,103 @@ func TestSessionMCPUnrestrictedBypassesApproval(t *testing.T) {
 	}
 }
 
+func TestRunCommandWaitReturnsTerminalOutput(t *testing.T) {
+	a, terminal := unrestrictedTestApp(t, "local")
+	if err := a.SetSessionMCPUnrestricted("local", true); err != nil {
+		t.Fatal(err)
+	}
+	buffer := &terminalOutputBuffer{}
+	buffer.append([]byte("before\n"))
+	a.mu.Lock()
+	a.localSessions["local"].output = buffer
+	a.mu.Unlock()
+
+	go func() {
+		time.Sleep(60 * time.Millisecond)
+		buffer.append([]byte("command result\n"))
+	}()
+
+	result := a.callMCPTool("run_command", map[string]json.RawMessage{
+		"session_id": json.RawMessage(`"local"`),
+		"command":    json.RawMessage(`"echo result"`),
+		"wait_ms":    json.RawMessage(`300`),
+	})
+	if result.IsError {
+		t.Fatalf("run_command with wait_ms failed: %+v", result)
+	}
+	if text := terminal.joined(); text != "echo result\n" {
+		t.Fatalf("unexpected terminal write: %q", text)
+	}
+	var value map[string]any
+	if err := json.Unmarshal([]byte(result.Content[0].Text), &value); err != nil {
+		t.Fatal(err)
+	}
+	if value["approved"] != true || value["message"] != mcpCommandRead {
+		t.Fatalf("wait result did not report a read: %#v", value)
+	}
+	if output, _ := value["output"].(string); !strings.Contains(output, "command result") {
+		t.Fatalf("wait result is missing terminal output: %#v", value)
+	}
+	if value["waitedMs"] != float64(300) {
+		t.Fatalf("unexpected waitedMs: %#v", value["waitedMs"])
+	}
+	if digest, _ := value["digest"].(string); digest == "" {
+		t.Fatalf("wait result is missing the digest: %#v", value)
+	}
+}
+
+func TestRunCommandWaitRejectsNegativeWait(t *testing.T) {
+	a, terminal := unrestrictedTestApp(t, "local")
+	result := a.callMCPTool("run_command", map[string]json.RawMessage{
+		"session_id": json.RawMessage(`"local"`),
+		"command":    json.RawMessage(`"echo nope"`),
+		"wait_ms":    json.RawMessage(`-1`),
+	})
+	if !result.IsError || !strings.Contains(result.Content[0].Text, "wait_ms") {
+		t.Fatalf("negative wait_ms was accepted: %+v", result)
+	}
+	if text := terminal.joined(); text != "" {
+		t.Fatalf("invalid wait_ms still wrote to the terminal: %q", text)
+	}
+}
+
+func TestRunCommandWaitReportsReadErrorAfterDisconnect(t *testing.T) {
+	a, terminal := unrestrictedTestApp(t, "local")
+	if err := a.SetSessionMCPUnrestricted("local", true); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan mcpToolResult, 1)
+	go func() {
+		done <- a.callMCPTool("run_command", map[string]json.RawMessage{
+			"session_id": json.RawMessage(`"local"`),
+			"command":    json.RawMessage(`"echo sent"`),
+			"wait_ms":    json.RawMessage(`300`),
+		})
+	}()
+	deadline := time.Now().Add(time.Second)
+	for terminal.joined() == "" && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	a.mu.Lock()
+	delete(a.localSessions, "local")
+	a.mu.Unlock()
+
+	result := <-done
+	if result.IsError {
+		t.Fatalf("a sent command must not fail because its read failed: %+v", result)
+	}
+	var value map[string]any
+	if err := json.Unmarshal([]byte(result.Content[0].Text), &value); err != nil {
+		t.Fatal(err)
+	}
+	if value["approved"] != true || value["message"] != mcpCommandSent {
+		t.Fatalf("sent command did not keep its acknowledgement: %#v", value)
+	}
+	if readError, _ := value["readError"].(string); readError == "" {
+		t.Fatalf("missing readError after the session disappeared: %#v", value)
+	}
+}
+
 func TestAutoUnrestrictedAppliesOnlyToNewTerminals(t *testing.T) {
 	a := testApp(t, "127.0.0.1:22")
 	p := a.store.snapshot().Preferences

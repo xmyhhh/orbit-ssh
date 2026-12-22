@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -148,6 +150,35 @@ func (a *App) readMCPTerminalSnapshot(id string, maxChars int, ifDigest string) 
 		return "", truncated, digest, false, nil
 	}
 	return text, truncated, digest, true, nil
+}
+
+// waitMCPTerminalOutput waits out the requested budget, then returns the
+// terminal tail so run_command can include the output of a short command in
+// the same tool call. A PTY has no command boundary or exit status, so this is
+// a fixed delay rather than a "settled" heuristic: a command that stays silent
+// while it runs would otherwise look finished too early. A caller that needs
+// more output can keep polling with read_terminal and the returned digest.
+func (a *App) waitMCPTerminalOutput(ctx context.Context, id string, waitMS, maxChars int) (map[string]any, bool) {
+	if waitMS > mcpCommandWaitMaxMS {
+		waitMS = mcpCommandWaitMaxMS
+	}
+	if waitMS < 0 {
+		waitMS = 0
+	}
+	if waitMS > 0 {
+		timer := time.NewTimer(time.Duration(waitMS) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			return map[string]any{"readError": "读取输出已取消", "waitedMs": waitMS}, false
+		}
+	}
+	output, truncated, digest, _, err := a.readMCPTerminalSnapshot(id, maxChars, "")
+	if err != nil {
+		return map[string]any{"readError": err.Error(), "waitedMs": waitMS}, false
+	}
+	return map[string]any{"output": output, "truncated": truncated, "digest": digest, "waitedMs": waitMS}, true
 }
 
 // mcpTerminalDigest hashes the full cleaned output into a short, URL-safe

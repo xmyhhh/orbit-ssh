@@ -72,6 +72,32 @@ func TestMCPReadTerminalSchemaMatchesReaderWindow(t *testing.T) {
 	}
 }
 
+func TestMCPRunCommandWaitSchema(t *testing.T) {
+	var runCommand map[string]any
+	for _, tool := range mcpToolDefinitions() {
+		if tool["name"] == "run_command" {
+			runCommand = tool
+			break
+		}
+	}
+	if runCommand == nil {
+		t.Fatal("run_command is not registered")
+	}
+	properties := runCommand["inputSchema"].(map[string]any)["properties"].(map[string]any)
+	waitMS := properties["wait_ms"].(map[string]any)
+	if waitMS["maximum"] != mcpCommandWaitMaxMS || waitMS["minimum"] != 0 || waitMS["default"] != 0 {
+		t.Fatalf("wait_ms schema does not match the wait budget: %+v", waitMS)
+	}
+	maxChars := properties["max_chars"].(map[string]any)
+	if maxChars["maximum"] != mcpTerminalMaxChars || maxChars["default"] != mcpTerminalDefaultChars {
+		t.Fatalf("max_chars schema does not match the reader window: %+v", maxChars)
+	}
+	description, _ := runCommand["description"].(string)
+	if !strings.Contains(description, "wait_ms") {
+		t.Fatalf("run_command description does not document wait_ms: %q", description)
+	}
+}
+
 func TestMCPToolDefinitionsFollowPreferences(t *testing.T) {
 	preferences := Preferences{
 		MCPAllowConnections:   true,
