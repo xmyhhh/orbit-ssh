@@ -41,7 +41,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # The arm64 macOS runner pool can leave a job queued until GitHub
+          # cancels it. Build Apple Silicon on the Intel runner instead; Go
+          # passes clang's -arch arm64 flag for the cgo cross-compilation.
+          - os: macos-26-intel
             platform: darwin/arm64
             asset: macos-arm64
             tags: ''
