@@ -8,6 +8,11 @@ export function isLocalSession(session?: Session) {
   return Boolean(session?.localShell || session?.wslDistribution);
 }
 
+/** Closing a live connection or a connection attempt can interrupt remote work. */
+export function sessionNeedsCloseConfirmation(session: Session) {
+  return !session.demo && session.status !== "closed";
+}
+
 export function sessionAddress(session: Session) {
   if (session.localShell) return `本地 · ${session.localShell.name}`;
   if (session.wslDistribution) return `WSL · ${session.wslDistribution}`;

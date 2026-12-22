@@ -16,6 +16,7 @@ import {
   Star,
   TerminalSquare,
   Trash2,
+  Unplug,
   Workflow,
   X,
 } from "lucide-react";
@@ -70,6 +71,7 @@ import {
   sessionDefaultName,
   sessionDetailLabel,
   sessionHeading,
+  sessionNeedsCloseConfirmation,
 } from "./sessions";
 import AppSidebar from "./AppSidebar";
 import HostsPage from "./HostsPage";
@@ -191,6 +193,9 @@ export default function App() {
     if (items) items.push(session);
     else sessionGroups.set(session.host.id, [session]);
   }
+  const disconnectedCount = sessions.filter(
+    (session) => session.status === "closed",
+  ).length;
   const dark =
     workspace.preferences.theme === "dark" ||
     (workspace.preferences.theme === "system" && systemDark);
@@ -839,16 +844,22 @@ export default function App() {
       closeSession(items[0]);
       return;
     }
-    setConfirmation({
-      title: isLocalSession(items[0])
-        ? "结束这组终端的全部会话？"
-        : "关闭这台主机的全部会话？",
-      message: isLocalSession(items[0])
-        ? `将结束 ${items[0].host.name} 的 ${items.length} 个本地终端，前台任务会中断。`
-        : `将关闭 ${items[0].host.name} 的 ${items.length} 个终端，这些终端的文件传输和前台任务会中断。`,
-      action: "关闭全部会话",
-      run: () => removeSessions(items),
-    });
+    const run = () => removeSessions(items);
+    if (
+      workspace.preferences.confirmClose &&
+      items.some(sessionNeedsCloseConfirmation)
+    ) {
+      setConfirmation({
+        title: isLocalSession(items[0])
+          ? "结束这组终端的全部会话？"
+          : "关闭这台主机的全部会话？",
+        message: isLocalSession(items[0])
+          ? `将结束 ${items[0].host.name} 的 ${items.length} 个本地终端，前台任务会中断。`
+          : `将关闭 ${items[0].host.name} 的 ${items.length} 个终端，这些终端的文件传输和前台任务会中断。`,
+        action: "关闭全部会话",
+        run,
+      });
+    } else void run().catch((error) => notify(errorText(error)));
   }
   function openRenameSession(session: Session) {
     setRenameTarget({
@@ -889,8 +900,7 @@ export default function App() {
   }
   function closeSession(session: Session) {
     if (
-      !session.demo &&
-      session.status !== "closed" &&
+      sessionNeedsCloseConfirmation(session) &&
       workspace.preferences.confirmClose
     )
       setConfirmation({
@@ -913,7 +923,7 @@ export default function App() {
     const run = () => removeSessions(items);
     if (
       workspace.preferences.confirmClose &&
-      items.some((session) => !session.demo && session.status !== "closed")
+      items.some(sessionNeedsCloseConfirmation)
     ) {
       setConfirmation({
         title: "关闭这组分屏？",
@@ -922,6 +932,15 @@ export default function App() {
         run,
       });
     } else void run().catch((error) => notify(errorText(error)));
+  }
+  function closeDisconnectedSessions() {
+    const closed = sessionsRef.current.filter(
+      (session) => session.status === "closed",
+    );
+    if (!closed.length) return;
+    void removeSessions(closed)
+      .then(() => notify(`已关闭 ${closed.length} 个已断开的会话`))
+      .catch((error) => notify(errorText(error)));
   }
   function pasteToTerminal(sessionId: string, text: string) {
     const target = sessionsRef.current.find((s) => s.id === sessionId);
@@ -1119,6 +1138,20 @@ export default function App() {
                 : "无活动会话"}
             </span>
           </div>
+          {disconnectedCount > 0 && (
+            <button
+              className="tabbar-cleanup"
+              title={`直接关闭全部 ${disconnectedCount} 个已断开的会话`}
+              aria-label={`关闭全部 ${disconnectedCount} 个已断开的会话`}
+              onClick={closeDisconnectedSessions}
+            >
+              <Unplug size={13} aria-hidden="true" />
+              <span className="tabbar-cleanup-label">关闭已断开</span>
+              <span className="tab-number" aria-hidden="true">
+                {disconnectedCount}
+              </span>
+            </button>
+          )}
         </div>
         <main id="main-content" className="main-content" tabIndex={-1}>
           {loading ? (

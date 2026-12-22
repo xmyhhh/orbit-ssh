@@ -612,6 +612,28 @@
   padding: 0 22px;
   white-space: nowrap;
 }
+.tabbar-cleanup {
+  flex-shrink: 0;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 0 4px;
+  padding: 5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.tabbar-cleanup:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+.tabbar-cleanup:hover .tab-number {
+  color: var(--danger);
+}
 .main-content {
   flex: 1;
   min-height: 0;

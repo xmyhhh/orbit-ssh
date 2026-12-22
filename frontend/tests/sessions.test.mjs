@@ -8,6 +8,7 @@ import {
   sessionDetailLabel,
   sessionHeading,
   sessionName,
+  sessionNeedsCloseConfirmation,
   sessionTitle,
 } from "../src/sessions.ts";
 
@@ -84,4 +85,23 @@ test("custom names replace the generic terminal label while keeping defaults", (
   assert.equal(sessionName(named), "构建服务器");
   assert.equal(sessionHeading(named), "构建服务器");
   assert.equal(sessionDetailLabel(named), "构建服务器 · server");
+});
+
+test("closed and demo sessions close without a confirmation prompt", () => {
+  assert.equal(sessionNeedsCloseConfirmation(session("live")), true);
+  assert.equal(
+    sessionNeedsCloseConfirmation({ ...session("closed"), status: "closed" }),
+    false,
+  );
+  assert.equal(
+    sessionNeedsCloseConfirmation({
+      ...session("connecting"),
+      status: "connecting",
+    }),
+    true,
+  );
+  assert.equal(
+    sessionNeedsCloseConfirmation({ ...session("demo"), demo: true }),
+    false,
+  );
 });

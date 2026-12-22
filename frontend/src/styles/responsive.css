@@ -218,6 +218,13 @@
   .tabbar-end {
     display: none;
   }
+  .tabbar-cleanup {
+    margin-right: 8px;
+    padding: 5px 7px;
+  }
+  .tabbar-cleanup-label {
+    display: none;
+  }
   .workspace-tab {
     padding: 0 16px;
   }
