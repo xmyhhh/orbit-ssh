@@ -27,6 +27,7 @@ import type {
   SSHConfigImportResult,
   HostImportResult,
   MCPCommandRequest,
+  MCPVaultUnlockRequest,
 } from "./types";
 import { defaultShortcuts } from "./shortcuts";
 import type { TerminalHistoryRecord } from "./terminalHistory";
@@ -163,6 +164,9 @@ interface Backend {
   GenerateKeyPair(name: string): Promise<[string, string]>;
   DecideMCPCommand(id: string, approved: boolean): Promise<void>;
   ListMCPCommands(): Promise<MCPCommandRequest[]>;
+  ListMCPVaultUnlocks(): Promise<MCPVaultUnlockRequest[]>;
+  UnlockMCPVaultRequest(id: string, password: string): Promise<void>;
+  DenyMCPVaultRequest(id: string): Promise<void>;
   SetHostAIDisabled(hostID: string, disabled: boolean): Promise<void>;
   DataDirectory(): Promise<string>;
   GetMCPStatus(): Promise<MCPStatus>;

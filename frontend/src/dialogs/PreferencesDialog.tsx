@@ -237,12 +237,19 @@ export function PreferencesDialog({
   }, [activeSection, supportsMCP]);
   useEffect(() => {
     if (!supportsMCP) return;
-    return listen("vault:locked", () => {
+    const offLocked = listen("vault:locked", () => {
       setVault((current) =>
-        current ? { ...current, unlocked: false } : current,
+        current ? { ...current, unlocked: false, lockedAfter: 0 } : current,
       );
       setVaultNotice("凭据保管库已自动锁定。");
     });
+    const offUnlocked = listen("vault:unlocked", () => {
+      void loadVault();
+    });
+    return () => {
+      offLocked();
+      offUnlocked();
+    };
   }, [supportsMCP]);
   async function loadVault() {
     try {
@@ -352,6 +359,7 @@ export function PreferencesDialog({
     <>
     <Modal
       title="偏好设置"
+      wide
       onClose={vaultDialog ? () => {} : onClose}
       className="preferences-dialog"
     >
@@ -983,7 +991,7 @@ export function PreferencesDialog({
         {activeSection === "security" && supportsMCP && (
           <section className="preferences-section">
             <div className="settings-label">加密保管库</div>
-            <div className="setting-row">
+            <div className="setting-row security-vault-row">
               <div>
                 <strong>
                   {!vault
@@ -996,8 +1004,16 @@ export function PreferencesDialog({
                 </strong>
                 <p className="field-hint">
                   启用后，密码和私钥口令使用 Argon2id 派生的密钥加密保存在本机，主密码不落盘；闲置{" "}
-                  {vault?.autoLockMinutes || 15} 分钟后自动锁定。保管库只保护静态文件，不阻止同一系统用户读取已解锁的内存。
+                  {vault?.autoLockHours || 24}
+                  小时后自动锁定。AI 需要使用已保存凭据时可以请求你解锁：只有你在弹窗中输入主密码才会解锁，批准后同样使用这个自动锁定计时器，期间使用已保存凭据会重新计时。保管库只保护静态文件，不阻止同一系统用户读取已解锁的内存。
                 </p>
+                {vault?.unlocked && vault.lockedAfter && (
+                  <p className="field-hint" role="status">
+                    已解锁：将在{" "}
+                    {credentialAuditTime(vault.lockedAfter)}{" "}
+                    自动锁定；期间使用已保存凭据会重新计时。
+                  </p>
+                )}
                 {vaultNotice && <p className="field-hint">{vaultNotice}</p>}
               </div>
               <div className="credential-audit-actions">
@@ -1050,7 +1066,7 @@ export function PreferencesDialog({
               </div>
             </div>
             <div className="settings-label">已保存凭据使用记录</div>
-            <div className="setting-row">
+            <div className="setting-row security-vault-row">
               <div>
                 <strong>最多保留 200 条</strong>
                 <p className="field-hint">

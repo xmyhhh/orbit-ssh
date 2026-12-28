@@ -73,6 +73,12 @@ export interface MCPCommandRequest {
   dangerous?: boolean;
   sessionName?: string;
 }
+export interface MCPVaultUnlockRequest {
+  id: string;
+  reason?: string;
+  createdAt?: number;
+  expiresAt?: number;
+}
 export interface ShortcutBinding {
   code: string;
   primary: boolean;
@@ -115,7 +121,8 @@ export interface Preferences {
 export interface VaultStatus {
   configured: boolean;
   unlocked: boolean;
-  autoLockMinutes: number;
+  autoLockHours: number;
+  lockedAfter?: number;
 }
 export interface VaultSetupResult {
   migrated: number;

@@ -205,7 +205,7 @@ func TestMCPReasonLimitsAreDocumented(t *testing.T) {
 		name := tool["name"].(string)
 		properties := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)
 		reason, ok := properties["reason"].(map[string]any)
-		if name != "run_command" && name != "send_terminal_input" {
+		if name != "run_command" && name != "send_terminal_input" && name != "request_vault_unlock" {
 			if ok {
 				t.Fatalf("%s unexpectedly accepts a reason", name)
 			}

@@ -85,7 +85,7 @@ func TestMCPRunCommandWaitSchema(t *testing.T) {
 	}
 	properties := runCommand["inputSchema"].(map[string]any)["properties"].(map[string]any)
 	waitMS := properties["wait_ms"].(map[string]any)
-	if waitMS["maximum"] != mcpCommandWaitMaxMS || waitMS["minimum"] != 0 || waitMS["default"] != 0 {
+	if waitMS["maximum"] != mcpCommandWaitMaxMS || waitMS["minimum"] != 0 || waitMS["default"] != mcpCommandDefaultWaitMS {
 		t.Fatalf("wait_ms schema does not match the wait budget: %+v", waitMS)
 	}
 	maxChars := properties["max_chars"].(map[string]any)

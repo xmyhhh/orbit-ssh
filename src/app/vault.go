@@ -28,19 +28,25 @@ const (
 	vaultKeyBytes           = 32
 	vaultSaltBytes          = 16
 	vaultMinPassword        = 10
-	defaultVaultIdle        = 15 * time.Minute
+	// Every unlock uses one auto-lock timer. It is deliberately long: the
+	// vault is meant to stay out of the way during a working day, and the user
+	// can always lock it immediately from Preferences.
+	defaultVaultIdle = 24 * time.Hour
 )
 
 var (
-	errVaultLocked        = errors.New("VAULT_LOCKED|凭据保管库已锁定，请在偏好设置 → 安全中解锁")
+	errVaultLocked        = errors.New("VAULT_LOCKED|凭据保管库已锁定，请在偏好设置 → 安全中解锁，或由 AI 调用 request_vault_unlock 请求你解锁")
 	errVaultNotConfigured = errors.New("凭据保管库尚未启用")
 )
 
 // VaultStatus is safe to expose to the WebView: it contains no key material.
 type VaultStatus struct {
-	Configured      bool `json:"configured"`
-	Unlocked        bool `json:"unlocked"`
-	AutoLockMinutes int  `json:"autoLockMinutes"`
+	Configured    bool `json:"configured"`
+	Unlocked      bool `json:"unlocked"`
+	AutoLockHours int  `json:"autoLockHours"`
+	// LockedAfter is the next auto-lock time while the vault is unlocked. It
+	// moves forward whenever a saved credential is used.
+	LockedAfter int64 `json:"lockedAfter,omitempty"`
 }
 
 type VaultSetupResult struct {
@@ -70,11 +76,18 @@ type vaultFile struct {
 func (a *App) GetVaultStatus() VaultStatus {
 	a.vaultMu.Lock()
 	defer a.vaultMu.Unlock()
-	minutes := 0
+	hours := 0
 	if a.vaultIdleTimeout > 0 {
-		minutes = int(a.vaultIdleTimeout / time.Minute)
+		hours = int(a.vaultIdleTimeout / time.Hour)
 	}
-	return VaultStatus{Configured: a.vaultConfigured, Unlocked: a.vaultKey != nil, AutoLockMinutes: minutes}
+	lockedAfter := int64(0)
+	if a.vaultKey != nil && a.vaultIdleTimeout > 0 && !a.vaultLastUsed.IsZero() {
+		lockedAfter = a.vaultLastUsed.Add(a.vaultIdleTimeout).UnixMilli()
+	}
+	return VaultStatus{
+		Configured: a.vaultConfigured, Unlocked: a.vaultKey != nil,
+		AutoLockHours: hours, LockedAfter: lockedAfter,
+	}
 }
 
 // SetupVault creates the encrypted vault and migrates credentials that are
@@ -177,23 +190,25 @@ func (a *App) CleanupLegacyCredentials() (VaultCleanupResult, error) {
 }
 
 // UnlockVault derives the key from the master password and keeps it in memory
-// until LockVault or the idle timer runs.
+// until LockVault or the shared auto-lock timer runs.
 func (a *App) UnlockVault(password string) error {
 	a.vaultMu.Lock()
-	defer a.vaultMu.Unlock()
 	if !a.vaultConfigured {
+		a.vaultMu.Unlock()
 		return errVaultNotConfigured
 	}
 	if a.vaultKey != nil {
-		a.touchVaultLocked()
+		a.vaultMu.Unlock()
 		return nil
 	}
 	file, err := readVaultFile(a.vaultPath)
 	if err != nil {
+		a.vaultMu.Unlock()
 		return err
 	}
 	data, key, salt, err := openVault(file, password)
 	if err != nil {
+		a.vaultMu.Unlock()
 		return err
 	}
 	a.vaultKey = key
@@ -203,6 +218,10 @@ func (a *App) UnlockVault(password string) error {
 	a.vaultKDFThreads = file.Threads
 	a.vaultData = data
 	a.touchVaultLocked()
+	a.vaultMu.Unlock()
+	if a.emit != nil {
+		a.emit("vault:unlocked")
+	}
 	return nil
 }
 

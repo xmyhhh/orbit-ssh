@@ -118,6 +118,10 @@ const (
 	// run_command can wait for the output of a short command in the same call.
 	// The cap keeps one tool call from blocking for an unbounded time.
 	mcpCommandWaitMaxMS = 10000
+	// A non-zero default makes run_command return the command's output in the
+	// same tool call. Callers that only need to type into a live shell can pass
+	// wait_ms=0 to skip the delay.
+	mcpCommandDefaultWaitMS = 1500
 	// The optional explanation shown in the approval dialog stays short: 35
 	// characters for CJK text, or 35 words for other text.
 	mcpReasonMaxChars = 35

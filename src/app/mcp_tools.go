@@ -71,6 +71,7 @@ func mcpToolDefinitions() []map[string]any {
 			"passphrase": stringSchema("仅本次连接使用的私钥口令；省略时默认不使用已保存口令"), "accepted_fingerprint": stringSchema("已核对的首次连接 SHA256 指纹；已信任主机可省略"),
 		}, []string{"host_id"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false}},
 		{"name": "list_sessions", "description": "列出当前 SSH、本地 Shell 和 WSL 终端会话及名称。unrestricted=true 表示该窗口完全放行、MCP 输入不再确认；无特殊需求时优先使用这类会话。已禁用 AI 访问的主机的会话不会列出。", "inputSchema": objectSchema(nil, nil), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
+		{"name": "request_vault_unlock", "description": "凭据保管库锁定时，请求用户在 Orbit SSH 界面输入主密码解锁。主密码只能由用户亲自输入，AI 不能读取或提交；用户批准后解锁，并与手动解锁一样在闲置 24 小时后自动锁定。仅在开启「允许 AI 使用已保存密码」、使用已保存凭据的操作返回 VAULT_LOCKED 时调用；保管库未启用时返回错误，已解锁时直接返回状态。可选 reason 说明为什么需要解锁，显示在解锁对话框中。", "inputSchema": objectSchema(map[string]any{"reason": mcpReasonSchema()}, nil), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false}},
 		{"name": "rename_session", "description": "重命名活动终端，同步到标签、分屏标题和终端历史。名称最多 80 字符，留空恢复默认名称。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "name": stringSchema("新名称，最多 80 字符；留空恢复默认")}, []string{"session_id", "name"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true}},
 		{"name": "read_terminal", "description": fmt.Sprintf("读取活动终端最近的输出，去除 ANSI 控制序列；默认返回 %d 个字符，最多 %d 个字符。传入上次返回的 if_digest 且内容未变化时不重复返回输出。", mcpTerminalDefaultChars, mcpTerminalMaxChars), "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "max_chars": integerSchemaDefault(fmt.Sprintf("返回的字符数；默认 %d，最多 %d", mcpTerminalDefaultChars, mcpTerminalMaxChars), mcpTerminalMaxChars, mcpTerminalDefaultChars), "if_digest": stringSchema("上次返回的 digest；相同内容时跳过 output")}, []string{"session_id"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
 		{"name": "search_terminal_history", "description": "搜索已保存的终端历史；省略 query 时返回最近记录。已禁用 AI 访问的主机的历史记录不会返回。", "inputSchema": objectSchema(map[string]any{"query": stringSchema("要查找的文字；省略时返回最近记录"), "session_id": stringSchema("仅搜索指定会话；可省略"), "limit": integerSchemaDefault(fmt.Sprintf("最多返回的记录数；默认 %d，最多 %d", mcpHistoryDefaultLimit, mcpHistoryMaxLimit), mcpHistoryMaxLimit, mcpHistoryDefaultLimit)}, nil), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
@@ -90,9 +91,9 @@ func mcpToolDefinitions() []map[string]any {
 			"process_limit": integerSchemaDefault(fmt.Sprintf("返回的进程数；默认 %d，最多 %d", mcpMetricsDefaultProcessLimit, mcpMetricsMaxProcessLimit), mcpMetricsMaxProcessLimit, mcpMetricsDefaultProcessLimit),
 		}, []string{"session_id"}), "annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false}},
 		{"name": "kill_process", "description": "向远程进程发送 TERM、KILL、HUP 等信号。需启用“允许 AI 输入终端”。", "inputSchema": objectSchema(map[string]any{"session_id": stringSchema("Orbit SSH 会话 ID"), "pid": integerSchema("目标进程 ID", 4194304), "signal": map[string]any{"type": "string", "enum": []string{"TERM", "KILL", "HUP", "INT", "QUIT", "STOP", "CONT", "USR1", "USR2"}, "description": "信号；默认 TERM"}}, []string{"session_id", "pid"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
-		{"name": "run_command", "description": "提议一条命令，在 Orbit SSH 界面确认后发送到终端；完全放行的窗口直接发送。需启用“允许 AI 输入终端”。可选 reason 用一句话说明执行原因，显示在审批弹窗中。传 wait_ms 可在发送后等待指定毫秒并直接返回终端输出，省去一次 read_terminal；不传或为 0 时只返回发送状态，结果用 read_terminal 查看。", "inputSchema": objectSchema(map[string]any{
+		{"name": "run_command", "description": "提议一条命令，在 Orbit SSH 界面确认后发送到终端；完全放行的窗口直接发送。需启用“允许 AI 输入终端”。可选 reason 用一句话说明执行原因，显示在审批弹窗中。发送后默认等待 1.5 秒并直接返回终端输出，省去一次 read_terminal；传 wait_ms=0 时只返回发送状态。", "inputSchema": objectSchema(map[string]any{
 			"session_id": stringSchema("Orbit SSH 会话 ID"), "command": stringSchema("要执行的命令，不含结尾换行"), "reason": mcpReasonSchema(),
-			"wait_ms":   map[string]any{"type": "integer", "description": fmt.Sprintf("可选：发送后等待多少毫秒再返回终端输出；0 表示不等待。最多 %d。终端没有命令结束信号，长时间无输出的命令可能只返回部分结果，可继续用 read_terminal 轮询。", mcpCommandWaitMaxMS), "minimum": 0, "maximum": mcpCommandWaitMaxMS, "default": 0},
+			"wait_ms":   map[string]any{"type": "integer", "description": fmt.Sprintf("发送后等待多少毫秒再返回终端输出；省略时默认 %d，0 表示不等待、只返回发送状态。最多 %d。终端没有命令结束信号，长时间无输出的命令可能只返回部分结果，可继续用 read_terminal 轮询。", mcpCommandDefaultWaitMS, mcpCommandWaitMaxMS), "minimum": 0, "maximum": mcpCommandWaitMaxMS, "default": mcpCommandDefaultWaitMS},
 			"max_chars": integerSchemaDefault(fmt.Sprintf("wait_ms > 0 时返回的字符数；默认 %d，最多 %d", mcpTerminalDefaultChars, mcpTerminalMaxChars), mcpTerminalMaxChars, mcpTerminalDefaultChars),
 		}, []string{"session_id", "command"}), "annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false}},
 	}
@@ -168,7 +169,7 @@ func boolSchema(description string) map[string]any {
 
 func knownMCPTool(name string) bool {
 	switch name {
-	case "list_hosts", "create_host", "connect_host", "list_sessions", "rename_session", "read_terminal", "search_terminal_history", "send_terminal_input",
+	case "list_hosts", "create_host", "connect_host", "list_sessions", "request_vault_unlock", "rename_session", "read_terminal", "search_terminal_history", "send_terminal_input",
 		"list_directory", "read_file", "write_file", "upload_file", "download_file", "get_metrics", "kill_process", "run_command":
 		return true
 	default:
@@ -205,6 +206,16 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 		}
 	case "list_sessions":
 		value = map[string]any{"sessions": a.mcpSessions()}
+	case "request_vault_unlock":
+		var args struct {
+			Reason string `json:"reason"`
+		}
+		if err = decodeMCPArguments(arguments, &args); err == nil {
+			var reason string
+			if reason, err = normalizeMCPReason(args.Reason); err == nil {
+				value, err = a.requestMCPVaultUnlock(ctx, reason)
+			}
+		}
 	case "rename_session":
 		var args struct {
 			SessionID string `json:"session_id"`
@@ -349,13 +360,17 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 			SessionID string `json:"session_id"`
 			Command   string `json:"command"`
 			Reason    string `json:"reason"`
-			WaitMS    int    `json:"wait_ms"`
+			WaitMS    *int   `json:"wait_ms"`
 			MaxChars  int    `json:"max_chars"`
 		}
 		if err = decodeMCPArguments(arguments, &args); err == nil {
 			var reason string
+			waitMS := mcpCommandDefaultWaitMS
+			if args.WaitMS != nil {
+				waitMS = *args.WaitMS
+			}
 			if reason, err = normalizeMCPReason(args.Reason); err == nil {
-				if args.WaitMS < 0 {
+				if waitMS < 0 {
 					err = errors.New("wait_ms 不能为负数")
 				} else if len(args.Command) == 0 || len(args.Command) > mcpCommandMaxBytes {
 					err = errors.New("命令长度应为 1–4096 字节")
@@ -368,12 +383,13 @@ func (a *App) callMCPToolContext(ctx context.Context, name string, arguments map
 					message, err = a.requestMCPCommand(ctx, args.SessionID, args.Command+"\n", reason)
 					if err == nil {
 						result := map[string]any{"approved": true, "message": message, "sessionId": args.SessionID}
-						// An explicit wait lets a short command and its output
-						// share one tool call instead of a second read_terminal.
-						if args.WaitMS > 0 {
+						// The short default wait makes a quick command and its
+						// output share one tool call instead of requiring a
+						// second read_terminal; wait_ms=0 keeps send-only.
+						if waitMS > 0 {
 							var extra map[string]any
 							var read bool
-							extra, read = a.waitMCPTerminalOutput(ctx, args.SessionID, args.WaitMS, args.MaxChars)
+							extra, read = a.waitMCPTerminalOutput(ctx, args.SessionID, waitMS, args.MaxChars)
 							for key, item := range extra {
 								result[key] = item
 							}

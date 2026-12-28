@@ -1191,6 +1191,29 @@
   gap: 8px;
   flex-shrink: 0;
 }
+/* Security rows carry long warning text and two or three buttons. Stacking the
+   actions under the copy keeps both readable at the narrower dialog widths
+   instead of squeezing the hint into a one-word column. */
+.security-vault-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.security-vault-row > div {
+  width: 100%;
+}
+.security-vault-row .credential-audit-actions {
+  justify-content: flex-start;
+}
+.mcp-vault-badge {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+}
 .vault-dialog-heading {
   display: flex;
   align-items: flex-start;

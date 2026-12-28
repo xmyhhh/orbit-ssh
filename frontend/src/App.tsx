@@ -24,6 +24,7 @@ import type {
   Host,
   Credentials,
   MCPCommandRequest,
+  MCPVaultUnlockRequest,
   Preferences,
   Session,
   TerminalHandle,
@@ -46,6 +47,7 @@ import {
   HelpDialog,
   HostDialog,
   MCPCommandDialog,
+  MCPVaultUnlockDialog,
   Modal,
   PreferencesDialog,
   RenameSessionDialog,
@@ -123,6 +125,8 @@ export default function App() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [sshConfigOpen, setSSHConfigOpen] = useState(false);
   const [mcpCommand, setMCPCommand] = useState<MCPCommandRequest | null>(null);
+  const [mcpVaultUnlock, setMCPVaultUnlock] =
+    useState<MCPVaultUnlockRequest | null>(null);
   const [mcpServiceOn, setMcpServiceOn] = useState(false);
   const [mcpUnrestricted, setMcpUnrestricted] = useState<
     Record<string, boolean>
@@ -382,6 +386,18 @@ export default function App() {
           })
           .catch(() => {});
     });
+    const offVaultRequest = listen("vault:unlock-request", (value) => {
+      const request = value as MCPVaultUnlockRequest;
+      if (request?.id && !isApprovalExpired(request))
+        setMCPVaultUnlock((prev) => prev ?? request);
+    });
+    const offVaultDecided = listen("vault:unlock-decided", (value) => {
+      const event = value as { id?: string };
+      if (!event?.id) return;
+      setMCPVaultUnlock((prev) =>
+        prev && prev.id === event.id ? null : prev,
+      );
+    });
     const offRenamed = listen("session:renamed", (value) => {
       const event = value as { sessionId?: string; name?: string };
       if (!event?.sessionId) return;
@@ -406,10 +422,20 @@ export default function App() {
           if (first?.id) setMCPCommand((prev) => prev ?? first);
         })
         .catch(() => {});
+    if (isDesktop())
+      void backend()
+        .ListMCPVaultUnlocks()
+        .then((items) => {
+          const first = items?.find((item) => !isApprovalExpired(item));
+          if (first?.id) setMCPVaultUnlock((prev) => prev ?? first);
+        })
+        .catch(() => {});
     return () => {
       offNotice();
       offMCPCommand();
       offMCPDecided();
+      offVaultRequest();
+      offVaultDecided();
       offRenamed();
       clearTimeout(toastTimer.current);
     };
@@ -1828,6 +1854,20 @@ export default function App() {
                 })
                 .catch(() => {});
           }}
+        />
+      )}
+      {mcpVaultUnlock && (
+        <MCPVaultUnlockDialog
+          key={mcpVaultUnlock.id}
+          request={mcpVaultUnlock}
+          onClose={() =>
+            setMCPVaultUnlock((prev) =>
+              prev?.id === mcpVaultUnlock.id ? null : prev,
+            )
+          }
+          onDone={() =>
+            notify("已按 AI 请求解锁保管库；与其他解锁一样闲置 24 小时后自动锁定。")
+          }
         />
       )}
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}

@@ -45,6 +45,12 @@ func TestVaultSetupMigratesAndUnlocks(t *testing.T) {
 	if !status.Configured || !status.Unlocked {
 		t.Fatalf("vault status after setup: %+v", status)
 	}
+	if status.AutoLockHours != int(defaultVaultIdle/time.Hour) {
+		t.Fatalf("unexpected auto-lock window: %+v", status)
+	}
+	if remaining := time.Until(time.UnixMilli(status.LockedAfter)); remaining < defaultVaultIdle-time.Minute {
+		t.Fatalf("auto-lock deadline is too early: %v", remaining)
+	}
 	if saved, err := a.HasSavedPassword("test-host"); err != nil || !saved {
 		t.Fatalf("vault password unavailable while unlocked: %v %v", saved, err)
 	}
@@ -62,6 +68,10 @@ func TestVaultSetupMigratesAndUnlocks(t *testing.T) {
 	}
 	if err := a.UnlockVault(testMasterPassword); err != nil {
 		t.Fatal(err)
+	}
+	if status = a.GetVaultStatus(); status.AutoLockHours != int(defaultVaultIdle/time.Hour) ||
+		time.Until(time.UnixMilli(status.LockedAfter)) < defaultVaultIdle-time.Minute {
+		t.Fatalf("manual unlock is not using the 24 hour auto-lock: %+v", status)
 	}
 	if err := a.Connect("vault-manual", "test-host", Credentials{}, fingerprint, TerminalSize{}); err != nil {
 		t.Fatalf("connection did not use the vault: %v", err)
